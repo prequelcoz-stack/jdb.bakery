@@ -119,6 +119,11 @@ async function createServer() {
   app.set('trust proxy', 1);
   app.use(express.json({ limit: '16kb' }));
 
+  app.use('/api/admin', (_req: Request, res: Response, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
+
   app.get('/api/admin/status', (_req: Request, res: Response) => {
     const envConfigured = Boolean(process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD.trim());
     if (envConfigured) {
@@ -133,9 +138,16 @@ async function createServer() {
   });
 
   app.post('/api/admin/setup', (req: Request, res: Response) => {
+    if (!isTrustedSameOrigin(req)) {
+      res.status(403).json({ error: 'Untrusted request origin.' });
+      return;
+    }
     const envConfigured = Boolean(process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD.trim());
     if (envConfigured || claimedAdminHash) {
-      res.status(409).json({ error: 'Admin password is already configured.' });
+      res.status(409).json({
+        error: 'Admin password is already set. Please enter the existing password to log in.',
+        alreadyConfigured: true,
+      });
       return;
     }
     const password = typeof req.body?.password === 'string' ? req.body.password : '';
@@ -151,6 +163,10 @@ async function createServer() {
   });
 
   app.post('/api/admin/verify', (req: Request, res: Response) => {
+    if (!isTrustedSameOrigin(req)) {
+      res.status(403).json({ error: 'Untrusted request origin.' });
+      return;
+    }
     const ip = req.ip || 'unknown';
     if (!checkRateLimit(ip)) {
       res.status(429).json({ error: 'Too many attempts. Please wait a minute and try again.' });

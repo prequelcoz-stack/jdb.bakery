@@ -9,6 +9,8 @@ import {
   BellOff,
   Check,
   CheckCircle2,
+  Eye,
+  EyeOff,
   ImagePlus,
   Lock,
   LogOut,
@@ -110,6 +112,7 @@ export function AdminPortalModal({
   const [isUnlocked, setIsUnlocked] = useState(false);
   const [passwordInput, setPasswordInput] = useState('');
   const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [verifying, setVerifying] = useState(false);
   const [fbBusy, setFbBusy] = useState(false);
@@ -170,7 +173,7 @@ export function AdminPortalModal({
   useEffect(() => {
     let active = true;
     setStatusLoading(true);
-    fetch('/api/admin/session', { credentials: 'include' })
+    fetch('/api/admin/session', { credentials: 'include', cache: 'no-store' })
       .then((res) => (res.ok ? res.json() : null))
       .then((data: { valid?: boolean } | null) => {
         if (active && data?.valid) {
@@ -194,10 +197,10 @@ export function AdminPortalModal({
     setStatusLoading(true);
     setAuthError(null);
     Promise.all([
-      fetch('/api/admin/session', { credentials: 'include' }).then((res) =>
+      fetch('/api/admin/session', { credentials: 'include', cache: 'no-store' }).then((res) =>
         res.ok ? (res.json() as Promise<{ valid?: boolean }>) : null,
       ),
-      fetch('/api/admin/status', { credentials: 'include' }).then((res) =>
+      fetch('/api/admin/status', { credentials: 'include', cache: 'no-store' }).then((res) =>
         res.ok ? (res.json() as Promise<AdminStatus>) : null,
       ),
     ])
@@ -245,7 +248,10 @@ export function AdminPortalModal({
       const res = await fetch('/api/admin/verify', {
         method: 'POST',
         credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'JDB-Admin',
+        },
         body: JSON.stringify({ password: passwordInput }),
       });
       const data = (await res.json()) as { ok?: boolean; error?: string; needsSetup?: boolean };
@@ -258,6 +264,7 @@ export function AdminPortalModal({
       }
       setIsUnlocked(true);
       setPasswordInput('');
+      setShowPassword(false);
     } catch {
       setAuthError('Could not verify password. Please try again.');
     } finally {
@@ -282,10 +289,45 @@ export function AdminPortalModal({
       const res = await fetch('/api/admin/setup', {
         method: 'POST',
         credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers: {
+          'Content-Type': 'application/json',
+          'X-Requested-With': 'JDB-Admin',
+        },
         body: JSON.stringify({ password: passwordInput }),
       });
-      const data = (await res.json()) as { ok?: boolean; error?: string };
+      const data = (await res.json()) as {
+        ok?: boolean;
+        error?: string;
+        alreadyConfigured?: boolean;
+      };
+
+      // If the password was already configured on the server, switch straight to login
+      // and check whether the entered password already matches so the owner isn't blocked.
+      if (res.status === 409 || data.alreadyConfigured) {
+        setAdminStatus({ configured: true, source: 'claimed' });
+        setConfirmPasswordInput('');
+        const verifyRes = await fetch('/api/admin/verify', {
+          method: 'POST',
+          credentials: 'include',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-Requested-With': 'JDB-Admin',
+          },
+          body: JSON.stringify({ password: passwordInput }),
+        });
+        const verifyData = (await verifyRes.json()) as { ok?: boolean; error?: string };
+        if (verifyRes.ok && verifyData.ok) {
+          setIsUnlocked(true);
+          setPasswordInput('');
+          setShowPassword(false);
+          return;
+        }
+        setAuthError(
+          'An admin password is already set. Enter that existing password below to unlock the admin panel.',
+        );
+        return;
+      }
+
       if (!res.ok || !data.ok) {
         setAuthError(data.error || 'Could not configure admin password.');
         return;
@@ -294,6 +336,7 @@ export function AdminPortalModal({
       setAdminStatus({ configured: true, source: 'claimed' });
       setPasswordInput('');
       setConfirmPasswordInput('');
+      setShowPassword(false);
     } catch {
       setAuthError('Could not save password. Please try again.');
     } finally {
@@ -608,6 +651,20 @@ export function AdminPortalModal({
                   >
                     {verifying ? 'Saving...' : 'Set Password & Enter'}
                   </button>
+
+                  <div className="pt-1 text-center">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAdminStatus({ configured: true, source: 'claimed' });
+                        setConfirmPasswordInput('');
+                        setAuthError(null);
+                      }}
+                      className="text-xs font-medium text-[#9A6E1C] underline-offset-4 hover:underline"
+                    >
+                      Already have an admin password? Log in instead
+                    </button>
+                  </div>
                 </form>
               ) : (
                 <form onSubmit={handleUnlock} className="mt-5 space-y-4">
@@ -622,17 +679,31 @@ export function AdminPortalModal({
                     <label htmlFor="admin-password" className="block text-xs font-medium text-[#573A2B]">
                       Password
                     </label>
-                    <input
-                      id="admin-password"
-                      type="password"
-                      value={passwordInput}
-                      onChange={(e) => setPasswordInput(e.target.value)}
-                      autoComplete="current-password"
-                      autoFocus
-                      required
-                      placeholder="Enter admin password"
-                      className="mt-1.5 min-h-[44px] w-full rounded-lg border border-[#D4BF9F] bg-[#FFFFFF] px-3.5 py-2 text-sm text-[#2C1A12] focus:border-[#C89020]"
-                    />
+                    <div className="relative mt-1.5">
+                      <input
+                        id="admin-password"
+                        type={showPassword ? 'text' : 'password'}
+                        value={passwordInput}
+                        onChange={(e) => setPasswordInput(e.target.value)}
+                        autoComplete="current-password"
+                        autoFocus
+                        required
+                        placeholder="Enter admin password"
+                        className="min-h-[44px] w-full rounded-lg border border-[#D4BF9F] bg-[#FFFFFF] py-2 pl-3.5 pr-11 text-sm text-[#2C1A12] focus:border-[#C89020]"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((v) => !v)}
+                        aria-label={showPassword ? 'Hide password' : 'Show password'}
+                        className="absolute right-2 top-1/2 inline-flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-md text-[#6B4E3D] hover:bg-[#F1E8DA] hover:text-[#2C1A12]"
+                      >
+                        {showPassword ? (
+                          <EyeOff className="h-4 w-4" aria-hidden="true" />
+                        ) : (
+                          <Eye className="h-4 w-4" aria-hidden="true" />
+                        )}
+                      </button>
+                    </div>
                   </div>
 
                   {authError && (

@@ -3,6 +3,7 @@ import type { ServerResponse } from 'node:http';
 import {
   appendAdminCookie,
   getClaimedAdminHash,
+  isTrustedSameOrigin,
   issueSessionToken,
   readJsonBody,
   sendJson,
@@ -15,9 +16,16 @@ export default async function handler(req: VercelRequest, res: ServerResponse) {
     sendJson(res, 405, { error: 'Method not allowed.' });
     return;
   }
+  if (!isTrustedSameOrigin(req)) {
+    sendJson(res, 403, { error: 'Untrusted request origin.' });
+    return;
+  }
   const envConfigured = Boolean(process.env.ADMIN_PASSWORD && process.env.ADMIN_PASSWORD.trim());
   if (envConfigured || getClaimedAdminHash()) {
-    sendJson(res, 409, { error: 'Admin password is already configured.' });
+    sendJson(res, 409, {
+      error: 'Admin password is already set. Please enter the existing password to log in.',
+      alreadyConfigured: true,
+    });
     return;
   }
   const body = await readJsonBody(req);

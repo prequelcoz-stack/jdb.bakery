@@ -6,6 +6,7 @@ import {
   constantTimeMatch,
   getClaimedAdminHash,
   getClientIp,
+  isTrustedSameOrigin,
   issueSessionToken,
   readJsonBody,
   sendJson,
@@ -15,6 +16,10 @@ import {
 export default async function handler(req: VercelRequest, res: ServerResponse) {
   if (req.method !== 'POST') {
     sendJson(res, 405, { error: 'Method not allowed.' });
+    return;
+  }
+  if (!isTrustedSameOrigin(req)) {
+    sendJson(res, 403, { error: 'Untrusted request origin.' });
     return;
   }
   const ip = getClientIp(req);
