@@ -31,8 +31,8 @@ export function OwnerSection() {
                   aspectClass="aspect-[4/5]"
                   roundedClass="rounded-xl"
                   iconKind="owner"
-                  subtitle="Replace with the owner's real portrait photo here or via public/images/owner.jpg."
-                  alwaysShowUploadPrompt={true}
+                  subtitle="Portrait coming soon"
+                  alwaysShowUploadPrompt={false}
                 />
               </div>
             </div>

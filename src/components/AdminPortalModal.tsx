@@ -52,6 +52,7 @@ import {
 import { getWhatsAppUrl } from '../data/bakeryData';
 import { WhatsAppIcon } from './BrandIcons';
 import { JdebLogo } from './JdebLogo';
+import { SitePhotosAdminTab } from './SitePhotosAdminTab';
 
 interface AdminPortalModalProps {
   isOpen: boolean;
@@ -65,10 +66,10 @@ interface AdminPortalModalProps {
   isVerifiedAdminUser: boolean;
   soundEnabled: boolean;
   setSoundEnabled: (enabled: boolean) => void;
-  initialTab?: 'products' | 'orders' | 'delivery';
+  initialTab?: 'products' | 'orders' | 'delivery' | 'sitePhotos';
 }
 
-type AdminTab = 'products' | 'orders' | 'delivery';
+type AdminTab = 'products' | 'orders' | 'delivery' | 'sitePhotos';
 
 interface AdminStatus {
   configured: boolean;
@@ -727,6 +728,21 @@ export function AdminPortalModal({
                 <button
                   type="button"
                   role="tab"
+                  aria-selected={activeTab === 'sitePhotos'}
+                  onClick={() => setActiveTab('sitePhotos')}
+                  className={`inline-flex min-h-[40px] items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
+                    activeTab === 'sitePhotos'
+                      ? 'bg-[#2C1A12] text-[#FAF6F0]'
+                      : 'bg-[#FFFFFF] text-[#43291D] border border-[#E2D3BC] hover:bg-[#F1E8DA]'
+                  }`}
+                >
+                  <ImagePlus className="h-4 w-4 text-[#E2AD3B]" aria-hidden="true" />
+                  <span>Site Photos</span>
+                </button>
+
+                <button
+                  type="button"
+                  role="tab"
                   aria-selected={activeTab === 'delivery'}
                   onClick={() => setActiveTab('delivery')}
                   className={`inline-flex min-h-[40px] items-center gap-2 rounded-lg px-4 py-2 text-sm font-medium transition-colors whitespace-nowrap ${
@@ -745,6 +761,10 @@ export function AdminPortalModal({
                   </span>
                 </button>
               </div>
+
+              {activeTab === 'sitePhotos' && (
+                <SitePhotosAdminTab isVerifiedAdminUser={isVerifiedAdminUser} />
+              )}
 
               {/* TAB 1: LIVE ORDERS */}
               {activeTab === 'orders' && (

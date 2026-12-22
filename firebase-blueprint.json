@@ -206,6 +206,40 @@
         }
       },
       "required": ["uid"]
+    },
+    "SiteSlot": {
+      "title": "SiteSlot",
+      "description": "Public homepage photo and optional price for the fixed Owner, Cakes, Pastries, and Cupcakes blocks.",
+      "type": "object",
+      "properties": {
+        "slotId": {
+          "type": "string",
+          "enum": ["owner", "cakes", "pastries", "cupcakes"],
+          "description": "Fixed slot identifier on the homepage.",
+          "minLength": 4,
+          "maxLength": 20,
+          "pattern": "^(owner|cakes|pastries|cupcakes)$"
+        },
+        "imageUrl": {
+          "type": "string",
+          "description": "Compressed data URL (jpeg/png/webp), HTTPS image URL, or empty string when unset.",
+          "minLength": 0,
+          "maxLength": 250000,
+          "pattern": "^(|https://[^\\s]+|data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+)$"
+        },
+        "price": {
+          "type": "string",
+          "description": "Optional customer-facing price label for menu slot items.",
+          "minLength": 0,
+          "maxLength": 40
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the slot was last updated."
+        }
+      },
+      "required": ["slotId", "imageUrl", "price", "updatedAt"]
     }
   },
   "firestore": {
@@ -228,6 +262,10 @@
     "/admins/{adminId}": {
       "schema": { "$ref": "#/entities/AdminRole" },
       "description": "Server-managed allowlist of admin UIDs; client writes are forbidden."
+    },
+    "/siteSlots/{slotId}": {
+      "schema": { "$ref": "#/entities/SiteSlot" },
+      "description": "Public homepage photos and optional prices for Owner, Cakes, Pastries, and Cupcakes managed exclusively by verified admins."
     }
   }
 }

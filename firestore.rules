@@ -138,6 +138,31 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    function isValidSiteSlotId(slotId) {
+      return slotId is string
+        && slotId.size() >= 4
+        && slotId.size() <= 20
+        && (slotId == 'owner' || slotId == 'cakes' || slotId == 'pastries' || slotId == 'cupcakes');
+    }
+
+    function isValidSiteSlotImageUrl(url) {
+      return url is string
+        && url.size() <= 250000
+        && (
+          url == ''
+          || url.matches('^(https://[^\\s]+|data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+)$')
+        );
+    }
+
+    function isValidSiteSlot(data) {
+      return data.keys().hasAll(['slotId', 'imageUrl', 'price', 'updatedAt'])
+        && data.keys().hasOnly(['slotId', 'imageUrl', 'price', 'updatedAt'])
+        && isValidSiteSlotId(data.slotId)
+        && isValidSiteSlotImageUrl(data.imageUrl)
+        && data.price is string && data.price.size() <= 40
+        && data.updatedAt is timestamp;
+    }
+
     // ---- Storefront products ----
     match /products/{productId} {
       allow get: if isValidId(productId) && (existing().published == true || isAdmin());
@@ -239,6 +264,27 @@ service cloud.firestore {
       allow get: if isSignedIn() && isValidId(adminId) && request.auth.uid == adminId;
       allow list: if false;
       allow create, update, delete: if false;
+    }
+
+    // ---- Public homepage block photos (Owner, Cakes, Pastries, Cupcakes) ----
+    match /siteSlots/{slotId} {
+      allow get: if isValidSiteSlotId(slotId);
+      allow list: if resource.data.slotId in ['owner', 'cakes', 'pastries', 'cupcakes'];
+
+      allow create: if isAdmin()
+        && isValidSiteSlotId(slotId)
+        && isValidSiteSlot(incoming())
+        && incoming().slotId == slotId
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidSiteSlotId(slotId)
+        && isValidSiteSlot(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['imageUrl', 'price', 'updatedAt'])
+        && incoming().slotId == existing().slotId
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidSiteSlotId(slotId);
     }
   }
 }

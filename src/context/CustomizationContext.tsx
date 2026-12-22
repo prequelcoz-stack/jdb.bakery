@@ -1,5 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
 import { BRAND_CONFIG } from '../data/bakeryData';
+import { subscribePublicSiteSlots } from '../services/siteSlotService';
+import { isSiteSlotId, type SiteSlotId, type SiteSlotRecord } from '../types/siteSlot';
 
 const STORAGE_KEY = 'jdeb_bakery_customizations_v1';
 
@@ -19,6 +21,9 @@ interface CustomizationContextValue {
   getPrice: (itemId: string) => string;
   setPrice: (itemId: string, price: string) => void;
   getImage: (slotId: string) => string | null;
+  getLocalImage: (slotId: string) => string | null;
+  getLocalPrice: (itemId: string) => string;
+  cloudSlots: Partial<Record<SiteSlotId, SiteSlotRecord>>;
   uploadImage: (slotId: string, file: File) => Promise<void>;
   clearImage: (slotId: string) => void;
   resetAll: () => void;
@@ -88,6 +93,7 @@ function compressImageToDataUrl(file: File, maxDimension = 1200, quality = 0.82)
 export function CustomizationProvider({ children }: { children: React.ReactNode }) {
   const [data, setData] = useState<StoredCustomizations>(() => readStorage());
   const [manifestFiles, setManifestFiles] = useState<Record<string, string>>({});
+  const [cloudSlots, setCloudSlots] = useState<Partial<Record<SiteSlotId, SiteSlotRecord>>>({});
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
   const showToast = useCallback((message: string) => {
@@ -114,6 +120,16 @@ export function CustomizationProvider({ children }: { children: React.ReactNode 
     };
   }, []);
 
+  useEffect(() => {
+    const unsubscribe = subscribePublicSiteSlots(
+      (slots) => setCloudSlots(slots),
+      () => {
+        // Error details logged in handleFirestoreError
+      },
+    );
+    return unsubscribe;
+  }, []);
+
   const persist = useCallback((next: StoredCustomizations) => {
     setData(next);
     try {
@@ -130,7 +146,18 @@ export function CustomizationProvider({ children }: { children: React.ReactNode 
     [data, persist],
   );
 
-  const getPrice = useCallback((itemId: string) => data.prices[itemId] ?? '', [data.prices]);
+  const getPrice = useCallback(
+    (itemId: string) => {
+      if (isSiteSlotId(itemId)) {
+        const cloudPrice = cloudSlots[itemId]?.price?.trim();
+        if (cloudPrice) return cloudPrice;
+      }
+      return data.prices[itemId] ?? '';
+    },
+    [cloudSlots, data.prices],
+  );
+
+  const getLocalPrice = useCallback((itemId: string) => data.prices[itemId] ?? '', [data.prices]);
 
   const setPrice = useCallback(
     (itemId: string, price: string) => {
@@ -146,8 +173,19 @@ export function CustomizationProvider({ children }: { children: React.ReactNode 
   );
 
   const getImage = useCallback(
-    (slotId: string) => data.images[slotId] || manifestFiles[slotId] || null,
-    [data.images, manifestFiles],
+    (slotId: string) => {
+      if (isSiteSlotId(slotId)) {
+        const cloudImage = cloudSlots[slotId]?.imageUrl?.trim();
+        if (cloudImage) return cloudImage;
+      }
+      return data.images[slotId] || manifestFiles[slotId] || null;
+    },
+    [cloudSlots, data.images, manifestFiles],
+  );
+
+  const getLocalImage = useCallback(
+    (slotId: string) => data.images[slotId] || null,
+    [data.images],
   );
 
   const uploadImage = useCallback(
@@ -228,6 +266,9 @@ export function CustomizationProvider({ children }: { children: React.ReactNode 
         getPrice,
         setPrice,
         getImage,
+        getLocalImage,
+        getLocalPrice,
+        cloudSlots,
         uploadImage,
         clearImage,
         resetAll,

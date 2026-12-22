@@ -25,7 +25,7 @@ import { ADMIN_EMAIL, type StoreProduct } from './types/product';
 function BakeryAppShell() {
   const { storeSettings } = useOrderCart();
   const [adminOpen, setAdminOpen] = useState(false);
-  const [adminInitialTab, setAdminInitialTab] = useState<'products' | 'orders' | 'delivery'>('products');
+  const [adminInitialTab, setAdminInitialTab] = useState<'products' | 'orders' | 'delivery' | 'sitePhotos'>('products');
   const [products, setProducts] = useState<StoreProduct[]>([]);
   const [orders, setOrders] = useState<StoreOrder[]>([]);
   const [fbUser, setFbUser] = useState<User | null>(null);
