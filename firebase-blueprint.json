@@ -1,0 +1,233 @@
+{
+  "entities": {
+    "Product": {
+      "title": "Product",
+      "description": "A bakery product uploaded from the JDB admin portal and displayed on the home screen menu.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Display name of the bakery product.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "description": "Short description of ingredients or flavour.",
+          "minLength": 0,
+          "maxLength": 500
+        },
+        "price": {
+          "type": "string",
+          "description": "Customer-facing price label (e.g. ₹450).",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "imageUrl": {
+          "type": "string",
+          "description": "Compressed data URL (jpeg/png/webp) or HTTPS image URL.",
+          "minLength": 1,
+          "maxLength": 250000,
+          "pattern": "^(https://[^\\s]+|data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+)$"
+        },
+        "published": {
+          "type": "boolean",
+          "description": "Whether the product is visible on the public home screen."
+        },
+        "authorUid": {
+          "type": "string",
+          "description": "UID of the verified admin who created the product.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the product was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the product was last updated."
+        }
+      },
+      "required": [
+        "title",
+        "description",
+        "price",
+        "imageUrl",
+        "published",
+        "authorUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Private customer order containing delivery PII, readable exclusively by verified admins.",
+      "type": "object",
+      "properties": {
+        "orderCode": {
+          "type": "string",
+          "description": "Short human-friendly order code.",
+          "minLength": 4,
+          "maxLength": 20
+        },
+        "customerName": {
+          "type": "string",
+          "description": "Full name of the customer placing the order.",
+          "minLength": 2,
+          "maxLength": 100
+        },
+        "customerPhone": {
+          "type": "string",
+          "description": "Phone number for delivery coordination.",
+          "minLength": 7,
+          "maxLength": 24,
+          "pattern": "^[0-9+\\-\\s()]+$"
+        },
+        "deliveryAddress": {
+          "type": "string",
+          "description": "Full delivery street address and landmark.",
+          "minLength": 5,
+          "maxLength": 400
+        },
+        "note": {
+          "type": "string",
+          "description": "Optional order or delivery instructions.",
+          "minLength": 0,
+          "maxLength": 300
+        },
+        "itemsSummary": {
+          "type": "string",
+          "description": "Formatted itemized list of products and quantities.",
+          "minLength": 1,
+          "maxLength": 1500
+        },
+        "itemCount": {
+          "type": "number",
+          "description": "Total number of units in the order (1 to 100)."
+        },
+        "estimatedTotal": {
+          "type": "string",
+          "description": "Display summary of estimated order total.",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted", "declined"],
+          "description": "Order confirmation state."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when order was placed."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when order status last changed."
+        }
+      },
+      "required": [
+        "orderCode",
+        "customerName",
+        "customerPhone",
+        "deliveryAddress",
+        "note",
+        "itemsSummary",
+        "itemCount",
+        "estimatedTotal",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "OrderStatus": {
+      "title": "OrderStatus",
+      "description": "Public non-PII mirror of an order's confirmation status so customers receive instant Accept/Decline updates.",
+      "type": "object",
+      "properties": {
+        "orderCode": {
+          "type": "string",
+          "description": "Short order code matching the private order.",
+          "minLength": 4,
+          "maxLength": 20
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted", "declined"],
+          "description": "Current order confirmation status."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when status was last updated."
+        }
+      },
+      "required": ["orderCode", "status", "updatedAt"]
+    },
+    "StoreSettings": {
+      "title": "StoreSettings",
+      "description": "Storewide delivery availability controlled by the owner from the admin portal.",
+      "type": "object",
+      "properties": {
+        "isDelivering": {
+          "type": "boolean",
+          "description": "Whether the store is currently accepting delivery orders."
+        },
+        "unavailableMessage": {
+          "type": "string",
+          "description": "Message shown to customers when delivery is temporarily paused.",
+          "minLength": 0,
+          "maxLength": 240
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when settings were last updated."
+        }
+      },
+      "required": ["isDelivering", "unavailableMessage", "updatedAt"]
+    },
+    "AdminRole": {
+      "title": "AdminRole",
+      "description": "Marker document granting verified admin privileges.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the administrator.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        }
+      },
+      "required": ["uid"]
+    }
+  },
+  "firestore": {
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Public storefront catalog of bakery products managed exclusively by verified admins."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Private customer delivery orders readable and manageable exclusively by verified admins."
+    },
+    "/orderStatus/{orderId}": {
+      "schema": { "$ref": "#/entities/OrderStatus" },
+      "description": "Non-PII status tracker document allowing a customer with the orderId to view pending/accepted/declined updates."
+    },
+    "/settings/store": {
+      "schema": { "$ref": "#/entities/StoreSettings" },
+      "description": "Public store delivery status document updated exclusively by verified admins."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRole" },
+      "description": "Server-managed allowlist of admin UIDs; client writes are forbidden."
+    }
+  }
+}

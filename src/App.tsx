@@ -1,0 +1,200 @@
+import { useEffect, useRef, useState } from 'react';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import { BellRing } from 'lucide-react';
+import { CustomizationProvider } from './context/CustomizationContext';
+import { OrderCartProvider, useOrderCart } from './context/OrderCartContext';
+import { AdminPortalModal } from './components/AdminPortalModal';
+import { ContactSection } from './components/ContactSection';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { FloatingWhatsApp } from './components/FloatingWhatsApp';
+import { Footer } from './components/Footer';
+import { HeroSection } from './components/HeroSection';
+import { InstagramSection } from './components/InstagramSection';
+import { LoadingScreen } from './components/LoadingScreen';
+import { MenuSection } from './components/MenuSection';
+import { Navbar } from './components/Navbar';
+import { FloatingOrderButton, OrderCheckoutModal } from './components/OrderCheckoutModal';
+import { OwnerSection } from './components/OwnerSection';
+import { auth } from './lib/firebase';
+import { playOrderAlertChime } from './lib/alertSound';
+import { subscribeAdminOrders } from './services/orderService';
+import { subscribePublicProducts } from './services/productService';
+import { type StoreOrder } from './types/order';
+import { ADMIN_EMAIL, type StoreProduct } from './types/product';
+
+function BakeryAppShell() {
+  const { storeSettings } = useOrderCart();
+  const [adminOpen, setAdminOpen] = useState(false);
+  const [adminInitialTab, setAdminInitialTab] = useState<'products' | 'orders' | 'delivery'>('products');
+  const [products, setProducts] = useState<StoreProduct[]>([]);
+  const [orders, setOrders] = useState<StoreOrder[]>([]);
+  const [fbUser, setFbUser] = useState<User | null>(null);
+  const [fbAuthReady, setFbAuthReady] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState(true);
+  const [incomingAlertOrder, setIncomingAlertOrder] = useState<StoreOrder | null>(null);
+
+  const knownOrderIdsRef = useRef<Set<string> | null>(null);
+
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setFbUser(user);
+      setFbAuthReady(true);
+    });
+    return unsub;
+  }, []);
+
+  const isVerifiedAdminUser =
+    Boolean(fbUser) &&
+    fbUser?.emailVerified === true &&
+    fbUser?.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase();
+
+  useEffect(() => {
+    const unsubscribe = subscribePublicProducts(
+      (items) => setProducts(items),
+      () => {
+        // Error details logged in handleFirestoreError
+      },
+    );
+    return unsubscribe;
+  }, []);
+
+  // Live incoming order monitor + alert chime for verified admin
+  useEffect(() => {
+    if (!fbAuthReady || !isVerifiedAdminUser) {
+      setOrders([]);
+      knownOrderIdsRef.current = null;
+      return;
+    }
+
+    const unsubscribe = subscribeAdminOrders(
+      (nextOrders) => {
+        setOrders(nextOrders);
+
+        const currentIds = new Set(nextOrders.map((o) => o.id));
+        if (knownOrderIdsRef.current === null) {
+          knownOrderIdsRef.current = currentIds;
+          return;
+        }
+
+        const brandNewPending = nextOrders.find(
+          (o) => o.status === 'pending' && !knownOrderIdsRef.current?.has(o.id),
+        );
+        knownOrderIdsRef.current = currentIds;
+
+        if (brandNewPending) {
+          setIncomingAlertOrder(brandNewPending);
+          if (soundEnabled) {
+            void playOrderAlertChime();
+          }
+        }
+      },
+      () => {
+        // Error details logged in handleFirestoreError
+      },
+    );
+
+    return unsubscribe;
+  }, [fbAuthReady, isVerifiedAdminUser, soundEnabled]);
+
+  const pendingOrderCount = orders.filter((o) => o.status === 'pending').length;
+
+  return (
+    <div className="min-h-screen bg-[#FAF6F0] text-[#2C1A12]">
+      <LoadingScreen />
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-4 focus:z-50 focus:rounded-lg focus:bg-[#2C1A12] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-[#FAF6F0]"
+      >
+        Skip to main content
+      </a>
+
+      <Navbar
+        onOpenAdmin={() => {
+          setAdminInitialTab(pendingOrderCount > 0 && isVerifiedAdminUser ? 'orders' : 'products');
+          setAdminOpen(true);
+        }}
+      />
+
+      {/* Instant incoming-order toast when admin is signed in and modal is closed */}
+      {incomingAlertOrder && isVerifiedAdminUser && !adminOpen && (
+        <div
+          role="alert"
+          className="fixed right-5 top-20 z-50 w-full max-w-sm rounded-2xl border border-[#C89020] bg-[#2C1A12] p-4 text-[#FAF6F0] shadow-2xl"
+        >
+          <div className="flex items-start gap-3">
+            <BellRing className="mt-0.5 h-5 w-5 shrink-0 text-[#E2AD3B]" aria-hidden="true" />
+            <div className="min-w-0 flex-1">
+              <p className="font-display text-base font-bold">New Order Received!</p>
+              <p className="mt-0.5 text-xs text-[#EEDFCB]">
+                {incomingAlertOrder.customerName} · {incomingAlertOrder.estimatedTotal}
+              </p>
+              <p className="mt-1 text-xs text-[#D8C5AA] line-clamp-1">
+                {incomingAlertOrder.itemsSummary}
+              </p>
+              <div className="mt-3 flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIncomingAlertOrder(null);
+                    setAdminInitialTab('orders');
+                    setAdminOpen(true);
+                  }}
+                  className="inline-flex min-h-[34px] items-center rounded-lg bg-[#E2AD3B] px-3 py-1.5 text-xs font-semibold text-[#2C1A12] hover:bg-[#EFC25C]"
+                >
+                  View &amp; Respond
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setIncomingAlertOrder(null)}
+                  className="inline-flex min-h-[34px] items-center rounded-lg px-2.5 py-1.5 text-xs text-[#EEDFCB] hover:text-[#FFFFFF]"
+                >
+                  Dismiss
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <main id="main-content">
+        <HeroSection />
+        <OwnerSection />
+        <MenuSection products={products} />
+        <InstagramSection />
+        <ContactSection />
+      </main>
+
+      <Footer />
+      <FloatingOrderButton />
+      <FloatingWhatsApp />
+      <OrderCheckoutModal products={products} />
+
+      <AdminPortalModal
+        isOpen={adminOpen}
+        onClose={() => setAdminOpen(false)}
+        products={products}
+        orders={orders}
+        pendingOrderCount={pendingOrderCount}
+        storeSettings={storeSettings}
+        fbUser={fbUser}
+        fbAuthReady={fbAuthReady}
+        isVerifiedAdminUser={isVerifiedAdminUser}
+        soundEnabled={soundEnabled}
+        setSoundEnabled={setSoundEnabled}
+        initialTab={adminInitialTab}
+      />
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <CustomizationProvider>
+        <OrderCartProvider>
+          <BakeryAppShell />
+        </OrderCartProvider>
+      </CustomizationProvider>
+    </ErrorBoundary>
+  );
+}

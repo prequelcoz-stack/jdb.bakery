@@ -1,0 +1,6 @@
+{
+  "name": "JDEB Bakery and Fruits Stall",
+  "description": "Freshly baked cakes, pastries, savoury food, seasonal fruits, and refreshing beverages from JDEB Bakery and Fruits Stall.",
+  "requestFramePermissions": ["geolocation"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

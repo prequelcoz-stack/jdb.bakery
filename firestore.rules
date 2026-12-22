@@ -1,0 +1,244 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---- Shared hardened helpers ----
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email_verified == true
+        && (
+          request.auth.token.email == 'prequel.coz@gmail.com'
+          || exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        );
+    }
+
+    function isDeliveryOpen() {
+      return !exists(/databases/$(database)/documents/settings/store)
+        || get(/databases/$(database)/documents/settings/store).data.isDelivering == true;
+    }
+
+    function isValidImageUrl(url) {
+      return url is string
+        && url.size() >= 1
+        && url.size() <= 250000
+        && url.matches('^(https://[^\\s]+|data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+)$');
+    }
+
+    function isValidProduct(data) {
+      return data.keys().hasAll([
+          'title',
+          'description',
+          'price',
+          'imageUrl',
+          'published',
+          'authorUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title',
+          'description',
+          'price',
+          'imageUrl',
+          'published',
+          'authorUid',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 80
+        && data.description is string && data.description.size() <= 500
+        && data.price is string && data.price.size() >= 1 && data.price.size() <= 40
+        && isValidImageUrl(data.imageUrl)
+        && data.published is bool
+        && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+        && data.authorUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrderStatus(status) {
+      return status is string && (status == 'pending' || status == 'accepted' || status == 'declined');
+    }
+
+    function isValidOrder(data) {
+      return data.keys().hasAll([
+          'orderCode',
+          'customerName',
+          'customerPhone',
+          'deliveryAddress',
+          'note',
+          'itemsSummary',
+          'itemCount',
+          'estimatedTotal',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'orderCode',
+          'customerName',
+          'customerPhone',
+          'deliveryAddress',
+          'note',
+          'itemsSummary',
+          'itemCount',
+          'estimatedTotal',
+          'status',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.orderCode is string && data.orderCode.size() >= 4 && data.orderCode.size() <= 20
+        && data.customerName is string && data.customerName.size() >= 2 && data.customerName.size() <= 100
+        && data.customerPhone is string && data.customerPhone.size() >= 7 && data.customerPhone.size() <= 24
+        && data.customerPhone.matches('^[0-9+\\-\\s()]+$')
+        && data.deliveryAddress is string && data.deliveryAddress.size() >= 5 && data.deliveryAddress.size() <= 400
+        && data.note is string && data.note.size() <= 300
+        && data.itemsSummary is string && data.itemsSummary.size() >= 1 && data.itemsSummary.size() <= 1500
+        && data.itemCount is int && data.itemCount >= 1 && data.itemCount <= 100
+        && data.estimatedTotal is string && data.estimatedTotal.size() >= 1 && data.estimatedTotal.size() <= 80
+        && isValidOrderStatus(data.status)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidOrderStatusDoc(data) {
+      return data.keys().hasAll(['orderCode', 'status', 'updatedAt'])
+        && data.keys().hasOnly(['orderCode', 'status', 'updatedAt'])
+        && data.orderCode is string && data.orderCode.size() >= 4 && data.orderCode.size() <= 20
+        && isValidOrderStatus(data.status)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStoreSettings(data) {
+      return data.keys().hasAll(['isDelivering', 'unavailableMessage', 'updatedAt'])
+        && data.keys().hasOnly(['isDelivering', 'unavailableMessage', 'updatedAt'])
+        && data.isDelivering is bool
+        && data.unavailableMessage is string && data.unavailableMessage.size() <= 240
+        && data.updatedAt is timestamp;
+    }
+
+    // ---- Storefront products ----
+    match /products/{productId} {
+      allow get: if isValidId(productId) && (existing().published == true || isAdmin());
+      allow list: if resource.data.published == true || isAdmin();
+
+      allow create: if isAdmin()
+        && isValidId(productId)
+        && isValidProduct(incoming())
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidId(productId)
+        && isValidProduct(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title',
+          'description',
+          'price',
+          'imageUrl',
+          'published',
+          'updatedAt'
+        ])
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(productId);
+    }
+
+    // ---- Private customer orders (PII strictly admin-only for reads/writes) ----
+    match /orders/{orderId} {
+      allow get: if isAdmin() && isValidId(orderId);
+      allow list: if isAdmin();
+
+      allow create: if isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && isDeliveryOpen()
+        && existsAfter(/databases/$(database)/documents/orderStatus/$(orderId));
+
+      allow update: if isAdmin()
+        && isValidId(orderId)
+        && isValidOrder(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && getAfter(/databases/$(database)/documents/orderStatus/$(orderId)).data.status == incoming().status;
+
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    // ---- Public non-PII order status mirror (lookup by exact orderId only) ----
+    match /orderStatus/{orderId} {
+      allow get: if isValidId(orderId);
+      allow list: if isAdmin();
+
+      allow create: if isValidId(orderId)
+        && isValidOrderStatusDoc(incoming())
+        && incoming().status == 'pending'
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/orders/$(orderId));
+
+      allow update: if isAdmin()
+        && isValidId(orderId)
+        && isValidOrderStatusDoc(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && incoming().orderCode == existing().orderCode
+        && incoming().updatedAt == request.time;
+
+      allow delete: if isAdmin() && isValidId(orderId);
+    }
+
+    // ---- Storewide delivery status settings ----
+    match /settings/store {
+      allow get: if true;
+      allow list: if false;
+
+      allow create: if isAdmin()
+        && isValidStoreSettings(incoming())
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidStoreSettings(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'isDelivering',
+          'unavailableMessage',
+          'updatedAt'
+        ])
+        && incoming().updatedAt == request.time;
+
+      allow delete: if false;
+    }
+
+    // ---- Server-managed admin UID allowlist ----
+    match /admins/{adminId} {
+      allow get: if isSignedIn() && isValidId(adminId) && request.auth.uid == adminId;
+      allow list: if false;
+      allow create, update, delete: if false;
+    }
+  }
+}
