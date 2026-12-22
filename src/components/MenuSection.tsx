@@ -1,5 +1,5 @@
-import { useState } from 'react';
-import { PauseCircle, Search, ShoppingBag, X } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { CakeSlice, PauseCircle, Search, ShoppingBag, X } from 'lucide-react';
 import {
   MENU_CATEGORIES,
   MENU_ITEMS,
@@ -16,6 +16,12 @@ import { type StoreProduct } from '../types/product';
 
 function StoreProductCard({ product }: { product: StoreProduct }) {
   const { addToCart, storeSettings } = useOrderCart();
+  const [imgFailed, setImgFailed] = useState(false);
+
+  useEffect(() => {
+    setImgFailed(false);
+  }, [product.imageUrl]);
+
   const waHref = getWhatsAppUrl(
     `Hello JDB Bakery and Fruits Stall! I would like to know more about ${product.title} (${product.price}).`,
   );
@@ -23,14 +29,19 @@ function StoreProductCard({ product }: { product: StoreProduct }) {
   return (
     <article className="flex flex-col overflow-hidden rounded-2xl border border-[#E6D9C6] bg-[#FFFFFF] transition-transform duration-200 hover:-translate-y-0.5 hover:shadow-[0_14px_30px_-20px_rgba(44,26,18,0.28)]">
       <div className="p-2.5 pb-0">
-        <div className="group relative aspect-[4/3] overflow-hidden rounded-xl bg-[#F3EADF]">
-          <img
-            src={product.imageUrl}
-            alt={product.title}
-            loading="lazy"
-            referrerPolicy="no-referrer"
-            className="h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-105"
-          />
+        <div className="group relative aspect-[4/3] overflow-hidden rounded-xl bg-[#F3EADF] flex items-center justify-center">
+          {!imgFailed && product.imageUrl ? (
+            <img
+              src={product.imageUrl}
+              alt={product.title}
+              decoding="async"
+              referrerPolicy="no-referrer"
+              onError={() => setImgFailed(true)}
+              className="h-full w-full object-cover transition-transform duration-500 ease-[cubic-bezier(0.16,1,0.3,1)] group-hover:scale-105"
+            />
+          ) : (
+            <CakeSlice className="h-10 w-10 text-[#9A7B5F]" aria-hidden="true" />
+          )}
         </div>
       </div>
 
@@ -114,6 +125,8 @@ function MenuCard({ item }: { item: MenuItemData }) {
           slotId={item.id}
           label={item.name}
           folderPath={item.folderPath}
+          fallbackImage={item.defaultImage}
+          objectPosition={item.objectPosition}
           aspectClass="aspect-[4/3]"
           roundedClass="rounded-xl"
           iconKind={getMenuIconKind(item)}
@@ -155,7 +168,7 @@ function MenuCard({ item }: { item: MenuItemData }) {
                     id: `menu_${item.id}`,
                     title: item.name,
                     priceLabel: savedPrice || 'Price on request',
-                    imageUrl: getImage(item.id),
+                    imageUrl: getImage(item.id) || item.defaultImage || null,
                   })
                 }
                 className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[#2C1A12] px-3 py-1.5 text-xs font-semibold text-[#FAF6F0] transition-colors hover:bg-[#43291D] disabled:cursor-not-allowed disabled:bg-[#CBBBA8] whitespace-nowrap"

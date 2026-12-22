@@ -120,6 +120,18 @@
           "enum": ["pending", "accepted", "declined"],
           "description": "Order confirmation state."
         },
+        "orderType": {
+          "type": "string",
+          "enum": ["standard", "custom_cake"],
+          "description": "Optional order kind distinguishing standard menu orders from custom cake requests."
+        },
+        "referenceImageUrl": {
+          "type": "string",
+          "description": "Optional customer-uploaded reference cake photo (compressed base64 JPEG/PNG/WebP data URL).",
+          "minLength": 0,
+          "maxLength": 250000,
+          "pattern": "^(|https://[^\\s]+|data:image/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+)$"
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",
@@ -232,6 +244,12 @@
           "description": "Optional customer-facing price label for menu slot items.",
           "minLength": 0,
           "maxLength": 40
+        },
+        "displayName": {
+          "type": "string",
+          "description": "Optional display name (e.g. proprietor name for the owner slot) editable only by verified admins.",
+          "minLength": 0,
+          "maxLength": 80
         },
         "updatedAt": {
           "type": "string",

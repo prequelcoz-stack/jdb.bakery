@@ -5,6 +5,7 @@ import { CustomizationProvider } from './context/CustomizationContext';
 import { OrderCartProvider, useOrderCart } from './context/OrderCartContext';
 import { AdminPortalModal } from './components/AdminPortalModal';
 import { ContactSection } from './components/ContactSection';
+import { CustomCakeSection } from './components/CustomCakeSection';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { FloatingWhatsApp } from './components/FloatingWhatsApp';
 import { Footer } from './components/Footer';
@@ -16,7 +17,11 @@ import { Navbar } from './components/Navbar';
 import { FloatingOrderButton, OrderCheckoutModal } from './components/OrderCheckoutModal';
 import { OwnerSection } from './components/OwnerSection';
 import { auth } from './lib/firebase';
-import { playOrderAlertChime } from './lib/alertSound';
+import {
+  resumeAlertAudioIfSuspended,
+  startOrderAlertLoop,
+  stopOrderAlertLoop,
+} from './lib/alertSound';
 import { subscribeAdminOrders } from './services/orderService';
 import { subscribePublicProducts } from './services/productService';
 import { type StoreOrder } from './types/order';
@@ -58,10 +63,11 @@ function BakeryAppShell() {
     return unsubscribe;
   }, []);
 
-  // Live incoming order monitor + alert chime for verified admin
+  // Live incoming order monitor for verified admin
   useEffect(() => {
     if (!fbAuthReady || !isVerifiedAdminUser) {
       setOrders([]);
+      setIncomingAlertOrder(null);
       knownOrderIdsRef.current = null;
       return;
     }
@@ -73,6 +79,10 @@ function BakeryAppShell() {
         const currentIds = new Set(nextOrders.map((o) => o.id));
         if (knownOrderIdsRef.current === null) {
           knownOrderIdsRef.current = currentIds;
+          const existingPending = nextOrders.find((o) => o.status === 'pending');
+          if (existingPending) {
+            setIncomingAlertOrder(existingPending);
+          }
           return;
         }
 
@@ -83,9 +93,12 @@ function BakeryAppShell() {
 
         if (brandNewPending) {
           setIncomingAlertOrder(brandNewPending);
-          if (soundEnabled) {
-            void playOrderAlertChime();
-          }
+        } else {
+          setIncomingAlertOrder((curr) => {
+            if (!curr) return null;
+            const latest = nextOrders.find((o) => o.id === curr.id);
+            return latest && latest.status === 'pending' ? latest : null;
+          });
         }
       },
       () => {
@@ -94,9 +107,33 @@ function BakeryAppShell() {
     );
 
     return unsubscribe;
-  }, [fbAuthReady, isVerifiedAdminUser, soundEnabled]);
+  }, [fbAuthReady, isVerifiedAdminUser]);
 
   const pendingOrderCount = orders.filter((o) => o.status === 'pending').length;
+
+  // Continuously play the alert sound until every pending order is accepted or declined
+  useEffect(() => {
+    const shouldRing = fbAuthReady && isVerifiedAdminUser && soundEnabled && pendingOrderCount > 0;
+    if (!shouldRing) {
+      stopOrderAlertLoop();
+      return;
+    }
+
+    startOrderAlertLoop(1800);
+
+    // If the browser blocked autoplay before any tap/click, unlock and ring on the next gesture
+    const handleGestureUnlock = () => {
+      void resumeAlertAudioIfSuspended();
+    };
+    window.addEventListener('pointerdown', handleGestureUnlock, { passive: true });
+    window.addEventListener('keydown', handleGestureUnlock, { passive: true });
+
+    return () => {
+      window.removeEventListener('pointerdown', handleGestureUnlock);
+      window.removeEventListener('keydown', handleGestureUnlock);
+      stopOrderAlertLoop();
+    };
+  }, [fbAuthReady, isVerifiedAdminUser, soundEnabled, pendingOrderCount]);
 
   return (
     <div className="min-h-screen bg-[#FAF6F0] text-[#2C1A12]">
@@ -124,7 +161,11 @@ function BakeryAppShell() {
           <div className="flex items-start gap-3">
             <BellRing className="mt-0.5 h-5 w-5 shrink-0 text-[#E2AD3B]" aria-hidden="true" />
             <div className="min-w-0 flex-1">
-              <p className="font-display text-base font-bold">New Order Received!</p>
+              <p className="font-display text-base font-bold">
+                {incomingAlertOrder.orderType === 'custom_cake'
+                  ? 'New Custom Cake Request!'
+                  : 'New Order Received!'}
+              </p>
               <p className="mt-0.5 text-xs text-[#EEDFCB]">
                 {incomingAlertOrder.customerName} · {incomingAlertOrder.estimatedTotal}
               </p>
@@ -160,6 +201,7 @@ function BakeryAppShell() {
         <HeroSection />
         <OwnerSection />
         <MenuSection products={products} />
+        <CustomCakeSection />
         <InstagramSection />
         <ContactSection />
       </main>

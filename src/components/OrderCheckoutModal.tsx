@@ -369,7 +369,7 @@ export function OrderCheckoutModal({ products }: OrderCheckoutModalProps) {
                     title: m.name,
                     description: 'Bakery Items',
                     priceLabel: getPrice(m.id).trim() || 'Price on request',
-                    imageUrl: getImage(m.id),
+                    imageUrl: getImage(m.id) || m.defaultImage || null,
                   })),
                 ];
                 const q = searchQuery.trim().toLowerCase();

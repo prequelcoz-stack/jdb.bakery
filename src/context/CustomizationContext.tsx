@@ -17,17 +17,11 @@ interface ManifestData {
 
 interface CustomizationContextValue {
   ownerName: string;
-  setOwnerName: (name: string) => void;
   getPrice: (itemId: string) => string;
-  setPrice: (itemId: string, price: string) => void;
   getImage: (slotId: string) => string | null;
   getLocalImage: (slotId: string) => string | null;
   getLocalPrice: (itemId: string) => string;
   cloudSlots: Partial<Record<SiteSlotId, SiteSlotRecord>>;
-  uploadImage: (slotId: string, file: File) => Promise<void>;
-  clearImage: (slotId: string) => void;
-  resetAll: () => void;
-  exportConfig: () => string;
   statusMessage: string | null;
 }
 
@@ -55,53 +49,11 @@ function readStorage(): StoredCustomizations {
   }
 }
 
-function compressImageToDataUrl(file: File, maxDimension = 1200, quality = 0.82): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onerror = () => reject(new Error('Could not read the selected image.'));
-    reader.onload = () => {
-      const result = reader.result;
-      if (typeof result !== 'string') {
-        reject(new Error('Invalid image data.'));
-        return;
-      }
-      const img = new Image();
-      img.onerror = () => reject(new Error('Selected file is not a valid image.'));
-      img.onload = () => {
-        const scale = Math.min(1, maxDimension / Math.max(img.width, img.height));
-        const width = Math.max(1, Math.round(img.width * scale));
-        const height = Math.max(1, Math.round(img.height * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = width;
-        canvas.height = height;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve(result);
-          return;
-        }
-        ctx.drawImage(img, 0, 0, width, height);
-        // Preserve transparency for PNG logos, otherwise JPEG saves localStorage space
-        const mime = file.type === 'image/png' ? 'image/png' : 'image/jpeg';
-        resolve(canvas.toDataURL(mime, quality));
-      };
-      img.src = result;
-    };
-    reader.readAsDataURL(file);
-  });
-}
-
 export function CustomizationProvider({ children }: { children: React.ReactNode }) {
-  const [data, setData] = useState<StoredCustomizations>(() => readStorage());
+  const [data] = useState<StoredCustomizations>(() => readStorage());
   const [manifestFiles, setManifestFiles] = useState<Record<string, string>>({});
   const [cloudSlots, setCloudSlots] = useState<Partial<Record<SiteSlotId, SiteSlotRecord>>>({});
-  const [statusMessage, setStatusMessage] = useState<string | null>(null);
-
-  const showToast = useCallback((message: string) => {
-    setStatusMessage(message);
-    window.setTimeout(() => {
-      setStatusMessage((current) => (current === message ? null : current));
-    }, 3200);
-  }, []);
+  const [statusMessage] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -130,21 +82,9 @@ export function CustomizationProvider({ children }: { children: React.ReactNode 
     return unsubscribe;
   }, []);
 
-  const persist = useCallback((next: StoredCustomizations) => {
-    setData(next);
-    try {
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      showToast('Browser storage is full. Try smaller photos or drop files into public/images.');
-    }
-  }, [showToast]);
-
-  const setOwnerName = useCallback(
-    (name: string) => {
-      persist({ ...data, ownerName: name });
-    },
-    [data, persist],
-  );
+  // Public visitors always see the admin-published cloud owner name or the default constant.
+  const ownerName =
+    cloudSlots.owner?.displayName?.trim() || BRAND_CONFIG.defaultOwnerName;
 
   const getPrice = useCallback(
     (itemId: string) => {
@@ -158,19 +98,6 @@ export function CustomizationProvider({ children }: { children: React.ReactNode 
   );
 
   const getLocalPrice = useCallback((itemId: string) => data.prices[itemId] ?? '', [data.prices]);
-
-  const setPrice = useCallback(
-    (itemId: string, price: string) => {
-      persist({
-        ...data,
-        prices: {
-          ...data.prices,
-          [itemId]: price,
-        },
-      });
-    },
-    [data, persist],
-  );
 
   const getImage = useCallback(
     (slotId: string) => {
@@ -188,91 +115,15 @@ export function CustomizationProvider({ children }: { children: React.ReactNode 
     [data.images],
   );
 
-  const uploadImage = useCallback(
-    async (slotId: string, file: File) => {
-      try {
-        const maxSize = slotId === 'logo' ? 512 : 1100;
-        const dataUrl = await compressImageToDataUrl(file, maxSize, 0.8);
-        setData((prev) => {
-          const next = {
-            ...prev,
-            images: { ...prev.images, [slotId]: dataUrl },
-          };
-          try {
-            window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-            showToast('Image updated and saved locally.');
-          } catch {
-            showToast('Image previewed, but browser storage is full.');
-          }
-          return next;
-        });
-      } catch (err) {
-        showToast(err instanceof Error ? err.message : 'Unable to upload image.');
-      }
-    },
-    [showToast],
-  );
-
-  const clearImage = useCallback(
-    (slotId: string) => {
-      setData((prev) => {
-        const nextImages = { ...prev.images };
-        delete nextImages[slotId];
-        const next = { ...prev, images: nextImages };
-        try {
-          window.localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-        } catch {
-          // Ignore storage errors
-        }
-        return next;
-      });
-      showToast('Reverted to default slot.');
-    },
-    [showToast],
-  );
-
-  const resetAll = useCallback(() => {
-    const empty: StoredCustomizations = {
-      ownerName: BRAND_CONFIG.defaultOwnerName,
-      prices: {},
-      images: {},
-    };
-    setData(empty);
-    try {
-      window.localStorage.removeItem(STORAGE_KEY);
-    } catch {
-      // Ignore storage errors
-    }
-    showToast('All local customizations reset.');
-  }, [showToast]);
-
-  const exportConfig = useCallback(() => {
-    return JSON.stringify(
-      {
-        ownerName: data.ownerName,
-        prices: data.prices,
-        uploadedSlots: Object.keys(data.images),
-      },
-      null,
-      2,
-    );
-  }, [data]);
-
   return (
     <CustomizationContext.Provider
       value={{
-        ownerName: data.ownerName,
-        setOwnerName,
+        ownerName,
         getPrice,
-        setPrice,
         getImage,
         getLocalImage,
         getLocalPrice,
         cloudSlots,
-        uploadImage,
-        clearImage,
-        resetAll,
-        exportConfig,
         statusMessage,
       }}
     >

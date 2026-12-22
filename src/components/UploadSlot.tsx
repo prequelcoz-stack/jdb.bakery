@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Apple,
   CakeSlice,
@@ -9,7 +9,6 @@ import {
   Pizza,
   Sandwich,
   Soup,
-  Upload,
   UserRound,
   Utensils,
   Wheat,
@@ -40,7 +39,6 @@ interface UploadSlotProps {
   roundedClass?: string;
   iconKind?: IconKind;
   subtitle?: string;
-  alwaysShowUploadPrompt?: boolean;
   onImageClick?: (imageSrc: string) => void;
 }
 
@@ -83,28 +81,18 @@ export function UploadSlot({
   roundedClass = 'rounded-xl',
   iconKind = 'gallery',
   subtitle,
-  alwaysShowUploadPrompt = false,
   onImageClick,
 }: UploadSlotProps) {
-  const { getImage, uploadImage } = useCustomization();
-  const inputRef = useRef<HTMLInputElement | null>(null);
+  const { getImage } = useCustomization();
   const [imgFailed, setImgFailed] = useState(false);
 
   const customImage = getImage(slotId);
-  const activeSrc = !imgFailed ? customImage || fallbackImage || null : null;
+  const candidateSrc = customImage || fallbackImage || null;
+  const activeSrc = !imgFailed ? candidateSrc : null;
 
-  const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+  useEffect(() => {
     setImgFailed(false);
-    await uploadImage(slotId, file);
-    e.target.value = '';
-  };
-
-  const openPicker = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    inputRef.current?.click();
-  };
+  }, [candidateSrc]);
 
   return (
     <div
@@ -115,21 +103,12 @@ export function UploadSlot({
         }
       }}
     >
-      <input
-        ref={inputRef}
-        type="file"
-        accept="image/png,image/jpeg,image/webp"
-        onChange={handleFileChange}
-        className="sr-only"
-        aria-label={`Upload image for ${label}`}
-      />
-
       {activeSrc ? (
         <>
           <img
             src={activeSrc}
             alt={label}
-            loading="lazy"
+            decoding="async"
             referrerPolicy="no-referrer"
             style={{ objectPosition }}
             onError={() => setImgFailed(true)}
@@ -153,16 +132,6 @@ export function UploadSlot({
           <p className="mt-3 font-display text-base font-medium text-[#2C1A12]">{label}</p>
           {subtitle && (
             <p className="mt-1 max-w-[220px] text-xs leading-relaxed text-[#6B4E3D]">{subtitle}</p>
-          )}
-          {alwaysShowUploadPrompt && (
-            <button
-              type="button"
-              onClick={openPicker}
-              className="mt-4 inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[#C89020]/50 bg-[#FAF6F0] px-4 py-2 text-xs font-semibold text-[#2C1A12] transition-colors duration-200 hover:bg-[#2C1A12] hover:text-[#FAF6F0] whitespace-nowrap"
-            >
-              <Upload className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Upload Photo</span>
-            </button>
           )}
         </div>
       )}

@@ -129,9 +129,10 @@ export function AdminPortalModal({
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   // Orders state
-  const [orderFilter, setOrderFilter] = useState<'all' | OrderStatusValue>('pending');
+  const [orderFilter, setOrderFilter] = useState<'all' | 'custom_cake' | OrderStatusValue>('pending');
   const [orderActionBusyId, setOrderActionBusyId] = useState<string | null>(null);
   const [orderFeedback, setOrderFeedback] = useState<string | null>(null);
+  const [previewRefImage, setPreviewRefImage] = useState<{ url: string; code: string } | null>(null);
 
   // Delivery settings state
   const [draftDelivering, setDraftDelivering] = useState(storeSettings.isDelivering);
@@ -153,11 +154,17 @@ export function AdminPortalModal({
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        if (previewRefImage) {
+          setPreviewRefImage(null);
+        } else {
+          onClose();
+        }
+      }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, previewRefImage]);
 
   // Automatically restore persistent admin session across page refreshes
   useEffect(() => {
@@ -480,7 +487,11 @@ export function AdminPortalModal({
   };
 
   const filteredOrders =
-    orderFilter === 'all' ? orders : orders.filter((o) => o.status === orderFilter);
+    orderFilter === 'all'
+      ? orders
+      : orderFilter === 'custom_cake'
+        ? orders.filter((o) => o.orderType === 'custom_cake')
+        : orders.filter((o) => o.status === orderFilter);
 
   return (
     <div
@@ -773,13 +784,28 @@ export function AdminPortalModal({
                   <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E2D3BC] bg-[#FFFFFF] px-4 py-3">
                     <div className="flex items-center gap-2.5 text-sm">
                       {soundEnabled ? (
-                        <Bell className="h-4 w-4 text-[#1D6B3B]" aria-hidden="true" />
+                        <Bell
+                          className={`h-4 w-4 ${
+                            pendingOrderCount > 0
+                              ? 'animate-bounce text-[#B45309]'
+                              : 'text-[#1D6B3B]'
+                          }`}
+                          aria-hidden="true"
+                        />
                       ) : (
                         <BellOff className="h-4 w-4 text-[#866957]" aria-hidden="true" />
                       )}
-                      <span className="font-medium text-[#2C1A12]">
-                        Incoming Order Alert Sound: {soundEnabled ? 'On' : 'Muted'}
-                      </span>
+                      <div>
+                        <span className="font-medium text-[#2C1A12]">
+                          Incoming Order Alert Sound: {soundEnabled ? 'On' : 'Muted'}
+                        </span>
+                        {soundEnabled && pendingOrderCount > 0 && (
+                          <p className="text-xs font-medium text-[#B45309]">
+                            Ringing continuously for {pendingOrderCount} pending{' '}
+                            {pendingOrderCount === 1 ? 'order' : 'orders'} until accepted or declined
+                          </p>
+                        )}
+                      </div>
                     </div>
 
                     <div className="flex items-center gap-2">
@@ -804,27 +830,31 @@ export function AdminPortalModal({
                     </div>
                   </div>
 
-                  {/* Filter pills for order status */}
+                  {/* Filter tabs for order status & custom cakes */}
                   <div className="flex flex-wrap items-center gap-2">
-                    {(['pending', 'accepted', 'declined', 'all'] as const).map((statusKey) => {
+                    {(['pending', 'custom_cake', 'accepted', 'declined', 'all'] as const).map((statusKey) => {
                       const count =
                         statusKey === 'all'
                           ? orders.length
-                          : orders.filter((o) => o.status === statusKey).length;
+                          : statusKey === 'custom_cake'
+                            ? orders.filter((o) => o.orderType === 'custom_cake').length
+                            : orders.filter((o) => o.status === statusKey).length;
                       const label =
                         statusKey === 'pending'
                           ? 'Pending'
-                          : statusKey === 'accepted'
-                            ? 'Accepted'
-                            : statusKey === 'declined'
-                              ? 'Declined'
-                              : 'All';
+                          : statusKey === 'custom_cake'
+                            ? 'Custom Cakes'
+                            : statusKey === 'accepted'
+                              ? 'Accepted'
+                              : statusKey === 'declined'
+                                ? 'Declined'
+                                : 'All';
                       return (
                         <button
                           key={statusKey}
                           type="button"
                           onClick={() => setOrderFilter(statusKey)}
-                          className={`min-h-[36px] rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors tabular-nums ${
+                          className={`min-h-[36px] rounded-lg px-3.5 py-1.5 text-xs font-medium transition-colors tabular-nums whitespace-nowrap ${
                             orderFilter === statusKey
                               ? 'bg-[#2C1A12] text-[#FAF6F0]'
                               : 'bg-[#F1E8DA] text-[#43291D] hover:bg-[#E5D7C3]'
@@ -851,7 +881,13 @@ export function AdminPortalModal({
                   ) : filteredOrders.length === 0 ? (
                     <div className="rounded-xl border border-dashed border-[#D8C5AA] bg-[#FFFFFF]/70 px-6 py-10 text-center">
                       <p className="text-sm text-[#6B4E3D]">
-                        No {orderFilter === 'all' ? '' : `${orderFilter} `}orders right now. New orders will chime instantly here.
+                        No{' '}
+                        {orderFilter === 'all'
+                          ? ''
+                          : orderFilter === 'custom_cake'
+                            ? 'custom cake '
+                            : `${orderFilter} `}
+                        orders right now. New orders will chime instantly here.
                       </p>
                     </div>
                   ) : (
@@ -871,6 +907,7 @@ export function AdminPortalModal({
                               <div>
                                 <p className="text-xs font-medium tabular-nums text-[#866957]">
                                   {order.orderCode} · {formatOrderTime(order.createdAtMs)}
+                                  {order.orderType === 'custom_cake' ? ' · Custom Cake Request' : ''}
                                 </p>
                                 <h4 className="mt-0.5 font-display text-xl font-bold text-[#2C1A12]">
                                   {order.customerName}
@@ -910,18 +947,49 @@ export function AdminPortalModal({
                             </div>
 
                             <div className="mt-4 rounded-xl bg-[#FAF6F0] p-3.5 text-sm">
-                              <p className="text-xs font-medium text-[#866957]">
-                                Ordered Items ({order.itemCount})
-                              </p>
-                              <p className="mt-1 font-medium text-[#2C1A12]">{order.itemsSummary}</p>
-                              {order.note && (
-                                <p className="mt-2 text-xs text-[#6B4E3D]">
-                                  Note: {order.note}
-                                </p>
-                              )}
-                              <p className="mt-2 text-xs font-semibold tabular-nums text-[#9A6E1C]">
-                                Estimated Total: {order.estimatedTotal}
-                              </p>
+                              <div className="flex flex-col gap-3.5 sm:flex-row sm:items-start">
+                                {order.referenceImageUrl && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      setPreviewRefImage({
+                                        url: order.referenceImageUrl!,
+                                        code: order.orderCode,
+                                      })
+                                    }
+                                    aria-label={`View full-size reference cake photo for ${order.orderCode}`}
+                                    className="group relative h-28 w-36 shrink-0 overflow-hidden rounded-lg border border-[#D8C5AA] bg-[#EEDFCB] text-left"
+                                  >
+                                    <img
+                                      src={order.referenceImageUrl}
+                                      alt={`Reference cake photo for ${order.orderCode}`}
+                                      referrerPolicy="no-referrer"
+                                      className="h-full w-full object-cover transition-transform duration-200 group-hover:scale-105"
+                                    />
+                                    <span className="absolute inset-x-0 bottom-0 bg-[#2C1A12]/75 px-2 py-1 text-[11px] font-medium text-[#FAF6F0]">
+                                      Tap to enlarge
+                                    </span>
+                                  </button>
+                                )}
+                                <div className="min-w-0 flex-1">
+                                  <p className="text-xs font-medium text-[#866957]">
+                                    {order.orderType === 'custom_cake'
+                                      ? 'Custom Cake Request Details'
+                                      : `Ordered Items (${order.itemCount})`}
+                                  </p>
+                                  <p className="mt-1 whitespace-pre-line font-medium text-[#2C1A12]">
+                                    {order.itemsSummary}
+                                  </p>
+                                  {order.note && (
+                                    <p className="mt-2 text-xs text-[#6B4E3D]">
+                                      {order.orderType === 'custom_cake' ? order.note : `Note: ${order.note}`}
+                                    </p>
+                                  )}
+                                  <p className="mt-2 text-xs font-semibold tabular-nums text-[#9A6E1C]">
+                                    Estimated Total: {order.estimatedTotal}
+                                  </p>
+                                </div>
+                              </div>
                             </div>
 
                             <div className="mt-4 flex flex-wrap items-center justify-between gap-2">
@@ -1358,6 +1426,42 @@ export function AdminPortalModal({
           )}
         </div>
       </div>
+
+      {/* Full-size reference cake photo viewer for admin inspection */}
+      {previewRefImage && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label={`Reference cake photo for ${previewRefImage.code}`}
+          onClick={() => setPreviewRefImage(null)}
+          className="fixed inset-0 z-[70] flex items-center justify-center bg-[#180E0A]/90 p-5"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="relative max-h-[90vh] w-full max-w-2xl overflow-hidden rounded-2xl border border-[#C89020]/50 bg-[#2C1A12] p-3"
+          >
+            <div className="mb-2 flex items-center justify-between px-2 text-sm text-[#FAF6F0]">
+              <span className="font-medium tabular-nums">
+                Reference Photo · {previewRefImage.code}
+              </span>
+              <button
+                type="button"
+                onClick={() => setPreviewRefImage(null)}
+                aria-label="Close reference photo preview"
+                className="inline-flex h-9 w-9 items-center justify-center rounded-lg bg-[#FAF6F0]/10 text-[#FAF6F0] hover:bg-[#FAF6F0]/20"
+              >
+                <X className="h-4 w-4" aria-hidden="true" />
+              </button>
+            </div>
+            <img
+              src={previewRefImage.url}
+              alt={`Full-size reference cake photo for ${previewRefImage.code}`}
+              referrerPolicy="no-referrer"
+              className="max-h-[75vh] w-full rounded-xl object-contain bg-[#FAF6F0]"
+            />
+          </div>
+        </div>
+      )}
     </div>
   );
 }

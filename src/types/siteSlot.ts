@@ -6,12 +6,14 @@ export const SITE_SLOT_CONSTRAINTS = {
   IMAGE_URL_MAX: 250000,
   IMAGE_URL_PATTERN: /^(|https:\/\/[^\s]+|data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+)$/,
   PRICE_MAX: 40,
+  DISPLAY_NAME_MAX: 80,
 } as const;
 
 export interface SiteSlotRecord {
   slotId: SiteSlotId;
   imageUrl: string;
   price: string;
+  displayName?: string;
   updatedAtMs: number;
 }
 
@@ -20,7 +22,7 @@ export const SITE_SLOT_META: Record<
   { label: string; helper: string; showPrice: boolean }
 > = {
   owner: {
-    label: 'Owner (DURGA RAO)',
+    label: 'Owner Profile',
     helper: 'Shown in the Meet Our Owner section on the home screen.',
     showPrice: false,
   },
@@ -49,12 +51,14 @@ export function validateSiteSlotInput(input: {
   slotId: string;
   imageUrl: string;
   price: string;
+  displayName?: string;
 }): string | null {
   if (!isSiteSlotId(input.slotId)) {
     return 'Invalid homepage photo slot.';
   }
   const imageUrl = input.imageUrl.trim();
   const price = input.price.trim();
+  const displayName = (input.displayName ?? '').trim();
   if (imageUrl.length > SITE_SLOT_CONSTRAINTS.IMAGE_URL_MAX) {
     return 'Photo is too large to save. Please try a smaller image.';
   }
@@ -63,6 +67,9 @@ export function validateSiteSlotInput(input: {
   }
   if (price.length > SITE_SLOT_CONSTRAINTS.PRICE_MAX) {
     return `Price must be ${SITE_SLOT_CONSTRAINTS.PRICE_MAX} characters or fewer.`;
+  }
+  if (displayName.length > SITE_SLOT_CONSTRAINTS.DISPLAY_NAME_MAX) {
+    return `Owner name must be ${SITE_SLOT_CONSTRAINTS.DISPLAY_NAME_MAX} characters or fewer.`;
   }
   return null;
 }

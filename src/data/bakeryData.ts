@@ -1,3 +1,9 @@
+import heroBakeryImg from '../assets/images/jdeb_hero_bakery_1797925899959.jpg';
+import cakesShowcaseImg from '../assets/images/jdeb_gallery_cakes_1797925900578.jpg';
+import savoryImg from '../assets/images/jdeb_gallery_savory_1797925899967.jpg';
+import fruitsImg from '../assets/images/jdeb_gallery_fruits_1797925898496.jpg';
+import beveragesImg from '../assets/images/jdeb_gallery_beverages_1797925901693.jpg';
+
 export type MenuCategoryId = 'bakery' | 'food' | 'fruits' | 'beverages';
 
 export interface MenuCategoryMeta {
@@ -12,6 +18,8 @@ export interface MenuItemData {
   name: string;
   category: MenuCategoryId;
   folderPath: string;
+  defaultImage?: string;
+  objectPosition?: string;
 }
 
 export interface GalleryItemData {
@@ -41,9 +49,9 @@ export const BRAND_CONFIG = {
   instagramHandle: 'jdb_foodcourt',
   instagramUrl: 'https://www.instagram.com/jdb_foodcourt?fqnt=cGgzYnpvOHgwMmRs',
   googleMapsUrl: 'https://maps.app.goo.gl/WNExzEECCFXyvse69?g_st=ac',
-  heroBackground: '/src/assets/images/jdeb_hero_bakery_1797925899959.jpg',
+  heroBackground: heroBakeryImg,
   logoPath: '/images/logo.png',
-  ownerPhotoPath: '/images/owner.jpg',
+  ownerPhotoPath: '/assets/aistudio/durgarao_96d88332.jpeg',
 } as const;
 
 export function getWhatsAppUrl(customMessage?: string): string {
@@ -61,10 +69,31 @@ export const MENU_CATEGORIES: MenuCategoryMeta[] = [
 ];
 
 export const MENU_ITEMS: MenuItemData[] = [
-  // A. Bakery Items
-  { id: 'cakes', name: 'Cakes', category: 'bakery', folderPath: '/images/bakery/cakes.jpg' },
-  { id: 'pastries', name: 'Pastries', category: 'bakery', folderPath: '/images/bakery/pastries.jpg' },
-  { id: 'cupcakes', name: 'Cupcakes', category: 'bakery', folderPath: '/images/bakery/cupcakes.jpg' },
+  // A. Bakery Items (cloud-uploaded photos in Admin Portal -> Site Photos override these defaults)
+  {
+    id: 'cakes',
+    name: 'Cakes',
+    category: 'bakery',
+    folderPath: '/images/bakery/cakes.jpg',
+    defaultImage: '/assets/aistudio/step_cake_34f565da.jpeg',
+    objectPosition: 'center 62%',
+  },
+  {
+    id: 'pastries',
+    name: 'Pastries',
+    category: 'bakery',
+    folderPath: '/images/bakery/pastries.jpg',
+    defaultImage: '/assets/aistudio/pastries_ca1b26ac.jpeg',
+    objectPosition: 'center 45%',
+  },
+  {
+    id: 'cupcakes',
+    name: 'Cupcakes',
+    category: 'bakery',
+    folderPath: '/images/bakery/cupcakes.jpg',
+    defaultImage: '/assets/aistudio/cupcake_c5eee014.jpeg',
+    objectPosition: 'center 46%',
+  },
 ];
 
 export const GALLERY_ITEMS: GalleryItemData[] = [
@@ -73,7 +102,7 @@ export const GALLERY_ITEMS: GalleryItemData[] = [
     title: 'Bakery Products',
     categoryLabel: 'Fresh from the Oven',
     folderPath: '/images/gallery/bakery-products.jpg',
-    defaultImage: '/src/assets/images/jdeb_hero_bakery_1797925899959.jpg',
+    defaultImage: heroBakeryImg,
     objectPosition: 'center center',
   },
   {
@@ -81,7 +110,7 @@ export const GALLERY_ITEMS: GalleryItemData[] = [
     title: 'Cakes and Pastries',
     categoryLabel: 'Signature Sweets',
     folderPath: '/images/gallery/cakes-pastries.jpg',
-    defaultImage: '/src/assets/images/jdeb_gallery_cakes_1797925900578.jpg',
+    defaultImage: cakesShowcaseImg,
     objectPosition: 'center center',
   },
   {
@@ -89,7 +118,7 @@ export const GALLERY_ITEMS: GalleryItemData[] = [
     title: 'Food Preparation',
     categoryLabel: 'Made to Order',
     folderPath: '/images/gallery/food-preparation.jpg',
-    defaultImage: '/src/assets/images/jdeb_gallery_savory_1797925899967.jpg',
+    defaultImage: savoryImg,
     objectPosition: 'center center',
   },
   {
@@ -97,7 +126,7 @@ export const GALLERY_ITEMS: GalleryItemData[] = [
     title: 'Fresh Fruits',
     categoryLabel: 'Naturally Vibrant',
     folderPath: '/images/gallery/fresh-fruits.jpg',
-    defaultImage: '/src/assets/images/jdeb_gallery_fruits_1797925898496.jpg',
+    defaultImage: fruitsImg,
     objectPosition: 'center center',
   },
   {
@@ -105,7 +134,7 @@ export const GALLERY_ITEMS: GalleryItemData[] = [
     title: 'Shop Interior',
     categoryLabel: 'Warm Welcome',
     folderPath: '/images/gallery/shop-interior.jpg',
-    defaultImage: '/src/assets/images/jdeb_hero_bakery_1797925899959.jpg',
+    defaultImage: heroBakeryImg,
     objectPosition: 'right center',
   },
   {
@@ -113,7 +142,7 @@ export const GALLERY_ITEMS: GalleryItemData[] = [
     title: 'Special Food Items',
     categoryLabel: 'House Refreshments',
     folderPath: '/images/gallery/special-food-items.jpg',
-    defaultImage: '/src/assets/images/jdeb_gallery_beverages_1797925901693.jpg',
+    defaultImage: beveragesImg,
     objectPosition: 'center center',
   },
 ];
@@ -122,5 +151,6 @@ export const NAV_LINKS = [
   { label: 'Home', href: '#home' },
   { label: 'About Us', href: '#about' },
   { label: 'Our Menu', href: '#menu' },
+  { label: 'Custom Cake', href: '#custom-cake' },
   { label: 'Contact', href: '#contact' },
 ] as const;

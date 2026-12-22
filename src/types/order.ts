@@ -17,9 +17,14 @@ export const ORDER_CONSTRAINTS = {
   ITEM_COUNT_MAX: 100,
   TOTAL_MAX: 80,
   UNAVAILABLE_MSG_MAX: 240,
+  REFERENCE_IMAGE_MAX: 250000,
+  REFERENCE_IMAGE_PATTERN: /^(|https:\/\/[^\s]+|data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+)$/,
+  CUSTOM_DETAILS_MIN: 5,
+  CUSTOM_DETAILS_MAX: 900,
 } as const;
 
 export type OrderStatusValue = 'pending' | 'accepted' | 'declined';
+export type OrderTypeValue = 'standard' | 'custom_cake';
 
 export interface CartItem {
   id: string;
@@ -41,6 +46,8 @@ export interface StoreOrder {
   itemCount: number;
   estimatedTotal: string;
   status: OrderStatusValue;
+  orderType?: OrderTypeValue;
+  referenceImageUrl?: string;
   createdAtMs: number;
   updatedAtMs: number;
 }
@@ -143,4 +150,36 @@ export function validateOrderForm(fields: {
     return `Order note must be ${ORDER_CONSTRAINTS.NOTE_MAX} characters or fewer.`;
   }
   return null;
+}
+
+export function validateCustomCakeForm(fields: {
+  customizations: string;
+  customerName: string;
+  customerPhone: string;
+  deliveryAddress: string;
+  note: string;
+  referenceImageUrl: string;
+}): string | null {
+  const details = fields.customizations.trim();
+  const refImg = fields.referenceImageUrl.trim();
+
+  if (details.length < ORDER_CONSTRAINTS.CUSTOM_DETAILS_MIN) {
+    return 'Please describe the cake customisations you would like.';
+  }
+  if (details.length > ORDER_CONSTRAINTS.CUSTOM_DETAILS_MAX) {
+    return `Customisation details must be ${ORDER_CONSTRAINTS.CUSTOM_DETAILS_MAX} characters or fewer.`;
+  }
+  if (refImg.length > ORDER_CONSTRAINTS.REFERENCE_IMAGE_MAX) {
+    return 'Reference cake photo is too large. Please upload a smaller image.';
+  }
+  if (!ORDER_CONSTRAINTS.REFERENCE_IMAGE_PATTERN.test(refImg)) {
+    return 'Reference photo must be a JPEG, PNG, or WebP image.';
+  }
+  return validateOrderForm({
+    customerName: fields.customerName,
+    customerPhone: fields.customerPhone,
+    deliveryAddress: fields.deliveryAddress,
+    note: fields.note,
+    itemCount: 1,
+  });
 }

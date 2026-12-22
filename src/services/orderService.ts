@@ -18,9 +18,11 @@ import {
   ORDER_CONSTRAINTS,
   OrderStatusSnapshot,
   OrderStatusValue,
+  OrderTypeValue,
   StoreOrder,
   StoreSettings,
   toTimestampMs,
+  validateCustomCakeForm,
   validateOrderForm,
 } from '../types/order';
 
@@ -109,6 +111,155 @@ export async function placeCustomerOrder(input: {
   }
 }
 
+function encodeCanvasJpeg(img: HTMLImageElement, maxDim: number, quality: number): string {
+  const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+  const width = Math.max(1, Math.round(img.width * scale));
+  const height = Math.max(1, Math.round(img.height * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    throw new Error('Could not process the selected photo in this browser.');
+  }
+  ctx.drawImage(img, 0, 0, width, height);
+  return canvas.toDataURL('image/jpeg', quality);
+}
+
+/**
+ * Compresses a customer-uploaded cake reference photo so it fits safely under
+ * Firestore's field validation limit (250k chars).
+ */
+export function compressReferenceImage(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp'];
+    if (!allowedTypes.includes(file.type)) {
+      reject(new Error('Please choose a JPEG, PNG, or WebP image file.'));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error('Could not read the selected photo.'));
+    reader.onload = () => {
+      if (typeof reader.result !== 'string') {
+        reject(new Error('Invalid image file.'));
+        return;
+      }
+      const img = new Image();
+      img.onerror = () => reject(new Error('Selected file is not a valid image.'));
+      img.onload = () => {
+        try {
+          let output = encodeCanvasJpeg(img, 760, 0.78);
+          if (output.length > ORDER_CONSTRAINTS.REFERENCE_IMAGE_MAX) {
+            output = encodeCanvasJpeg(img, 600, 0.68);
+          }
+          if (output.length > ORDER_CONSTRAINTS.REFERENCE_IMAGE_MAX) {
+            output = encodeCanvasJpeg(img, 460, 0.56);
+          }
+          if (output.length > ORDER_CONSTRAINTS.REFERENCE_IMAGE_MAX) {
+            reject(new Error('Photo is still too large. Please try a smaller image.'));
+            return;
+          }
+          resolve(output);
+        } catch (err) {
+          reject(err instanceof Error ? err : new Error('Could not optimize image.'));
+        }
+      };
+      img.src = reader.result;
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+export async function placeCustomCakeOrder(input: {
+  customizations: string;
+  weight?: string;
+  flavour?: string;
+  neededDate?: string;
+  cakeMessage?: string;
+  referenceImageUrl: string;
+  customerName: string;
+  customerPhone: string;
+  deliveryAddress: string;
+}): Promise<{ orderId: string; orderCode: string; itemsSummary: string; estimatedTotal: string }> {
+  const noteParts: string[] = [];
+  if (input.neededDate?.trim()) noteParts.push(`Date: ${input.neededDate.trim()}`);
+  if (input.cakeMessage?.trim()) noteParts.push(`Message: "${input.cakeMessage.trim()}"`);
+  const note = noteParts.join(' · ').slice(0, ORDER_CONSTRAINTS.NOTE_MAX);
+
+  const validationErr = validateCustomCakeForm({
+    customizations: input.customizations,
+    customerName: input.customerName,
+    customerPhone: input.customerPhone,
+    deliveryAddress: input.deliveryAddress,
+    note,
+    referenceImageUrl: input.referenceImageUrl,
+  });
+  if (validationErr) {
+    throw new Error(validationErr);
+  }
+
+  const summaryParts = ['Custom Cake Request'];
+  if (input.weight?.trim()) summaryParts.push(`Weight: ${input.weight.trim()}`);
+  if (input.flavour?.trim()) summaryParts.push(`Flavour: ${input.flavour.trim()}`);
+  summaryParts.push(`Details: ${input.customizations.trim()}`);
+  const itemsSummary = summaryParts.join(' | ').slice(0, ORDER_CONSTRAINTS.ITEMS_SUMMARY_MAX);
+
+  const { id, code } = makeOrderId();
+  const batch = writeBatch(db);
+  const orderRef = doc(db, ORDERS_COLLECTION, id);
+  const statusRef = doc(db, ORDER_STATUS_COLLECTION, id);
+  const estimatedTotal = 'Quote after review';
+
+  batch.set(orderRef, {
+    orderCode: code,
+    customerName: input.customerName.trim(),
+    customerPhone: input.customerPhone.trim(),
+    deliveryAddress: input.deliveryAddress.trim(),
+    note,
+    itemsSummary,
+    itemCount: 1,
+    estimatedTotal,
+    status: 'pending',
+    orderType: 'custom_cake',
+    referenceImageUrl: input.referenceImageUrl.trim(),
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  batch.set(statusRef, {
+    orderCode: code,
+    status: 'pending',
+    updatedAt: serverTimestamp(),
+  });
+
+  try {
+    await batch.commit();
+    return {
+      orderId: id,
+      orderCode: code,
+      itemsSummary,
+      estimatedTotal,
+    };
+  } catch (error) {
+    try {
+      const settingsSnap = await getDoc(doc(db, 'settings', 'store'));
+      if (settingsSnap.exists() && settingsSnap.data()?.isDelivering === false) {
+        const msg =
+          typeof settingsSnap.data()?.unavailableMessage === 'string' &&
+          settingsSnap.data().unavailableMessage.trim()
+            ? settingsSnap.data().unavailableMessage.trim()
+            : DEFAULT_UNAVAILABLE_MESSAGE;
+        throw new Error(msg);
+      }
+    } catch (inner) {
+      if (inner instanceof Error && !inner.message.includes('permissions')) {
+        throw inner;
+      }
+    }
+    handleFirestoreError(error, OperationType.WRITE, `${ORDERS_COLLECTION}/${id}`);
+  }
+}
+
 export function subscribeOrderStatus(
   orderId: string,
   onStatus: (snapshot: OrderStatusSnapshot | null) => void,
@@ -155,6 +306,8 @@ export function subscribeAdminOrders(
         const rawStatus = data.status;
         const status: OrderStatusValue =
           rawStatus === 'accepted' || rawStatus === 'declined' ? rawStatus : 'pending';
+        const orderType: OrderTypeValue =
+          data.orderType === 'custom_cake' ? 'custom_cake' : 'standard';
         return {
           id: d.id,
           orderCode: typeof data.orderCode === 'string' ? data.orderCode : d.id,
@@ -166,6 +319,9 @@ export function subscribeAdminOrders(
           itemCount: typeof data.itemCount === 'number' ? data.itemCount : 0,
           estimatedTotal: typeof data.estimatedTotal === 'string' ? data.estimatedTotal : '',
           status,
+          orderType,
+          referenceImageUrl:
+            typeof data.referenceImageUrl === 'string' ? data.referenceImageUrl : undefined,
           createdAtMs: toTimestampMs(data.createdAt),
           updatedAtMs: toTimestampMs(data.updatedAt),
         };

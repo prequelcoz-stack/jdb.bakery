@@ -1,14 +1,10 @@
 import {
-  collection,
   deleteDoc,
   doc,
-  limit,
   onSnapshot,
-  query,
   serverTimestamp,
   setDoc,
   Timestamp,
-  where,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
@@ -31,66 +27,87 @@ export function subscribePublicSiteSlots(
   onSlots: (slots: Partial<Record<SiteSlotId, SiteSlotRecord>>) => void,
   onError?: (message: string) => void,
 ): () => void {
-  const q = query(
-    collection(db, SITE_SLOTS_COLLECTION),
-    where('slotId', 'in', [...SITE_SLOT_IDS]),
-    limit(10),
-  );
+  const current: Partial<Record<SiteSlotId, SiteSlotRecord>> = {};
+  const emit = () => {
+    onSlots({ ...current });
+  };
 
-  return onSnapshot(
-    q,
-    (snapshot) => {
-      const next: Partial<Record<SiteSlotId, SiteSlotRecord>> = {};
-      snapshot.docs.forEach((d) => {
-        const data = d.data();
-        const rawSlot = typeof data.slotId === 'string' ? data.slotId : d.id;
+  const unsubscribers = SITE_SLOT_IDS.map((slotId) =>
+    onSnapshot(
+      doc(db, SITE_SLOTS_COLLECTION, slotId),
+      (snap) => {
+        if (!snap.exists()) {
+          delete current[slotId];
+          emit();
+          return;
+        }
+        const data = snap.data();
+        const rawSlot = typeof data.slotId === 'string' ? data.slotId : snap.id;
         if (!isSiteSlotId(rawSlot)) return;
-        next[rawSlot] = {
+        current[rawSlot] = {
           slotId: rawSlot,
           imageUrl: typeof data.imageUrl === 'string' ? data.imageUrl : '',
           price: typeof data.price === 'string' ? data.price : '',
+          displayName: typeof data.displayName === 'string' ? data.displayName : undefined,
           updatedAtMs: toMillis(data.updatedAt),
         };
-      });
-      onSlots(next);
-    },
-    (error) => {
-      try {
-        handleFirestoreError(error, OperationType.LIST, SITE_SLOTS_COLLECTION);
-      } catch (wrapped) {
-        onError?.(wrapped instanceof Error ? wrapped.message : 'Unable to load homepage photos.');
-      }
-    },
+        emit();
+      },
+      (error) => {
+        try {
+          handleFirestoreError(error, OperationType.GET, `${SITE_SLOTS_COLLECTION}/${slotId}`);
+        } catch (wrapped) {
+          onError?.(wrapped instanceof Error ? wrapped.message : 'Unable to load homepage photos.');
+        }
+      },
+    ),
   );
+
+  return () => {
+    unsubscribers.forEach((unsub) => unsub());
+  };
 }
 
 export async function saveSiteSlot(input: {
   slotId: SiteSlotId;
   imageUrl: string;
   price: string;
+  displayName?: string;
 }): Promise<void> {
   if (!auth.currentUser) {
     throw new Error('Please sign in with your Google admin account first.');
   }
   const cleanImageUrl = input.imageUrl.trim();
   const cleanPrice = input.price.trim();
+  const cleanDisplayName = input.displayName !== undefined ? input.displayName.trim() : undefined;
   const validationError = validateSiteSlotInput({
     slotId: input.slotId,
     imageUrl: cleanImageUrl,
     price: cleanPrice,
+    displayName: cleanDisplayName,
   });
   if (validationError) {
     throw new Error(validationError);
   }
 
   const path = `${SITE_SLOTS_COLLECTION}/${input.slotId}`;
+  const payload: {
+    slotId: SiteSlotId;
+    imageUrl: string;
+    price: string;
+    displayName?: string;
+    updatedAt: ReturnType<typeof serverTimestamp>;
+  } = {
+    slotId: input.slotId,
+    imageUrl: cleanImageUrl,
+    price: cleanPrice,
+    updatedAt: serverTimestamp(),
+  };
+  if (cleanDisplayName !== undefined) {
+    payload.displayName = cleanDisplayName;
+  }
   try {
-    await setDoc(doc(db, SITE_SLOTS_COLLECTION, input.slotId), {
-      slotId: input.slotId,
-      imageUrl: cleanImageUrl,
-      price: cleanPrice,
-      updatedAt: serverTimestamp(),
-    });
+    await setDoc(doc(db, SITE_SLOTS_COLLECTION, input.slotId), payload);
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, path);
   }

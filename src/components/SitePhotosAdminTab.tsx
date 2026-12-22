@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Check, CloudUpload, ImagePlus, Trash2 } from 'lucide-react';
 import { useCustomization } from '../context/CustomizationContext';
+import { BRAND_CONFIG, MENU_ITEMS } from '../data/bakeryData';
 import {
   compressDataUrlForFirestore,
   compressSiteSlotFile,
@@ -34,19 +35,25 @@ export function SitePhotosAdminTab({ isVerifiedAdminUser }: SitePhotosAdminTabPr
     pastries: '',
     cupcakes: '',
   });
+  const [draftOwnerName, setDraftOwnerName] = useState<string>(BRAND_CONFIG.defaultOwnerName);
   const [busySlot, setBusySlot] = useState<SiteSlotId | 'all' | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const fileRefs = useRef<Partial<Record<SiteSlotId, HTMLInputElement | null>>>({});
 
-  // Sync draft previews from cloud (preferred) or localStorage
+  // Sync draft previews from cloud (preferred), localStorage, or bundled defaults
   useEffect(() => {
+    const defaultFor = (id: SiteSlotId) =>
+      id === 'owner'
+        ? BRAND_CONFIG.ownerPhotoPath
+        : MENU_ITEMS.find((m) => m.id === id)?.defaultImage || '';
+
     setDraftImages({
-      owner: cloudSlots.owner?.imageUrl || getLocalImage('owner') || '',
-      cakes: cloudSlots.cakes?.imageUrl || getLocalImage('cakes') || '',
-      pastries: cloudSlots.pastries?.imageUrl || getLocalImage('pastries') || '',
-      cupcakes: cloudSlots.cupcakes?.imageUrl || getLocalImage('cupcakes') || '',
+      owner: cloudSlots.owner?.imageUrl || getLocalImage('owner') || defaultFor('owner'),
+      cakes: cloudSlots.cakes?.imageUrl || getLocalImage('cakes') || defaultFor('cakes'),
+      pastries: cloudSlots.pastries?.imageUrl || getLocalImage('pastries') || defaultFor('pastries'),
+      cupcakes: cloudSlots.cupcakes?.imageUrl || getLocalImage('cupcakes') || defaultFor('cupcakes'),
     });
     setDraftPrices({
       owner: '',
@@ -54,6 +61,7 @@ export function SitePhotosAdminTab({ isVerifiedAdminUser }: SitePhotosAdminTabPr
       pastries: cloudSlots.pastries?.price || getLocalPrice('pastries') || '',
       cupcakes: cloudSlots.cupcakes?.price || getLocalPrice('cupcakes') || '',
     });
+    setDraftOwnerName(cloudSlots.owner?.displayName?.trim() || BRAND_CONFIG.defaultOwnerName);
   }, [cloudSlots, getLocalImage, getLocalPrice]);
 
   const localOnlySlots = SITE_SLOT_IDS.filter((slotId) => {
@@ -76,6 +84,10 @@ export function SitePhotosAdminTab({ isVerifiedAdminUser }: SitePhotosAdminTabPr
           slotId,
           imageUrl: compressed,
           price: SITE_SLOT_META[slotId].showPrice ? draftPrices[slotId] : '',
+          displayName:
+            slotId === 'owner'
+              ? draftOwnerName.trim() || BRAND_CONFIG.defaultOwnerName
+              : undefined,
         });
         setNotice(`${SITE_SLOT_META[slotId].label} photo uploaded and live for everyone!`);
       } else {
@@ -104,6 +116,10 @@ export function SitePhotosAdminTab({ isVerifiedAdminUser }: SitePhotosAdminTabPr
         slotId,
         imageUrl,
         price: SITE_SLOT_META[slotId].showPrice ? draftPrices[slotId] : '',
+        displayName:
+          slotId === 'owner'
+            ? draftOwnerName.trim() || BRAND_CONFIG.defaultOwnerName
+            : undefined,
       });
       setNotice(`${SITE_SLOT_META[slotId].label} saved and now visible to everyone opening the link.`);
     } catch (err) {
@@ -150,6 +166,10 @@ export function SitePhotosAdminTab({ isVerifiedAdminUser }: SitePhotosAdminTabPr
           slotId,
           imageUrl: compressed,
           price: SITE_SLOT_META[slotId].showPrice ? draftPrices[slotId] || getLocalPrice(slotId) : '',
+          displayName:
+            slotId === 'owner'
+              ? draftOwnerName.trim() || BRAND_CONFIG.defaultOwnerName
+              : undefined,
         });
         publishedCount += 1;
       }
@@ -167,14 +187,15 @@ export function SitePhotosAdminTab({ isVerifiedAdminUser }: SitePhotosAdminTabPr
     <div className="space-y-5">
       <div className="rounded-xl border border-[#E2D3BC] bg-[#FFFFFF] p-4">
         <h3 className="font-display text-lg font-bold text-[#2C1A12]">
-          Homepage Block Photos (Visible to Everyone)
+          Owner Details &amp; Homepage Block Photos
         </h3>
         <p className="mt-1 text-xs leading-relaxed text-[#6B4E3D]">
-          Photos uploaded here are saved in Firebase Cloud so every customer who opens your website
-          link sees your real <span className="font-semibold text-[#2C1A12]">Owner</span>,{' '}
+          Only signed-in admins can edit these details here. Changes are saved in Firebase Cloud so
+          every customer sees your latest <span className="font-semibold text-[#2C1A12]">Owner Name</span>,{' '}
+          <span className="font-semibold text-[#2C1A12]">Owner Photo</span>,{' '}
           <span className="font-semibold text-[#2C1A12]">Cakes</span>,{' '}
           <span className="font-semibold text-[#2C1A12]">Pastries</span>, and{' '}
-          <span className="font-semibold text-[#2C1A12]">Cupcakes</span> photos.
+          <span className="font-semibold text-[#2C1A12]">Cupcakes</span> blocks in read-only mode.
         </p>
       </div>
 
@@ -259,6 +280,12 @@ export function SitePhotosAdminTab({ isVerifiedAdminUser }: SitePhotosAdminTabPr
                       src={preview}
                       alt={meta.label}
                       referrerPolicy="no-referrer"
+                      style={{
+                        objectPosition:
+                          slotId === 'owner'
+                            ? 'center top'
+                            : MENU_ITEMS.find((m) => m.id === slotId)?.objectPosition || 'center center',
+                      }}
                       className="h-full w-full object-cover"
                     />
                   ) : (
@@ -285,6 +312,18 @@ export function SitePhotosAdminTab({ isVerifiedAdminUser }: SitePhotosAdminTabPr
                     <ImagePlus className="h-3.5 w-3.5 text-[#9A6E1C]" aria-hidden="true" />
                     <span>{preview ? 'Change Photo' : 'Upload Photo'}</span>
                   </button>
+
+                  {slotId === 'owner' && (
+                    <input
+                      type="text"
+                      value={draftOwnerName}
+                      maxLength={SITE_SLOT_CONSTRAINTS.DISPLAY_NAME_MAX}
+                      onChange={(e) => setDraftOwnerName(e.target.value)}
+                      placeholder="Owner name (e.g. DURGA RAO)"
+                      aria-label="Owner name"
+                      className="min-h-[36px] w-full rounded-lg border border-[#D4BF9F] bg-[#FAF6F0] px-3 py-1.5 text-xs font-medium text-[#2C1A12] placeholder:text-[#A48A76] focus:border-[#C89020]"
+                    />
+                  )}
 
                   {meta.showPrice && (
                     <input
