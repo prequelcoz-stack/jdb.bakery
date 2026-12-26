@@ -1,5 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
+  browserLocalPersistence,
+  setPersistence,
   signInWithPopup,
   signOut,
   type User,
@@ -53,6 +55,7 @@ import {
 } from '../types/product';
 import { getWhatsAppUrl } from '../data/bakeryData';
 import { WhatsAppIcon } from './BrandIcons';
+import { InstallAdminAppButton } from './InstallAdminAppButton';
 import { JdebLogo } from './JdebLogo';
 import { SitePhotosAdminTab } from './SitePhotosAdminTab';
 
@@ -113,6 +116,7 @@ export function AdminPortalModal({
   const [passwordInput, setPasswordInput] = useState('');
   const [confirmPasswordInput, setConfirmPasswordInput] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [showPasswordFallback, setShowPasswordFallback] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
   const [verifying, setVerifying] = useState(false);
   const [fbBusy, setFbBusy] = useState(false);
@@ -346,13 +350,23 @@ export function AdminPortalModal({
 
   const handleGoogleSignIn = async () => {
     setFormError(null);
+    setAuthError(null);
     setFbBusy(true);
     void unlockAlertAudio();
     try {
-      await signInWithPopup(auth, googleProvider);
+      await setPersistence(auth, browserLocalPersistence);
+      const cred = await signInWithPopup(auth, googleProvider);
+      const signedEmail = cred.user.email?.toLowerCase() || '';
+      if (!cred.user.emailVerified || signedEmail !== ADMIN_EMAIL.toLowerCase()) {
+        setAuthError(
+          `Signed in as ${cred.user.email || 'another account'}. Please sign in with ${ADMIN_EMAIL} to access the Admin Portal.`,
+        );
+      }
     } catch (err) {
       const msg = err instanceof Error ? err.message : 'Google sign-in failed.';
-      setFormError(msg.includes('popup-closed') ? 'Sign-in window was closed.' : msg);
+      const friendly = msg.includes('popup-closed') ? 'Sign-in window was closed.' : msg;
+      setFormError(friendly);
+      setAuthError(friendly);
     } finally {
       setFbBusy(false);
     }
@@ -529,6 +543,8 @@ export function AdminPortalModal({
     setAuthError(null);
   };
 
+  const hasAccess = isUnlocked || isVerifiedAdminUser;
+
   const filteredOrders =
     orderFilter === 'all'
       ? orders
@@ -561,11 +577,12 @@ export function AdminPortalModal({
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {isUnlocked && (
+            {hasAccess && <InstallAdminAppButton compact />}
+            {hasAccess && (
               <button
                 type="button"
                 onClick={() => void handleManualLogout()}
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#E6C7C2] bg-[#FDF5F4] px-3 py-1.5 text-xs font-semibold text-[#8C2D23] transition-colors hover:bg-[#8C2D23] hover:text-[#FFFFFF]"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#E6C7C2] bg-[#FDF5F4] px-3 py-1.5 text-xs font-semibold text-[#8C2D23] transition-colors hover:bg-[#8C2D23] hover:text-[#FFFFFF] whitespace-nowrap"
               >
                 <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Log Out</span>
@@ -584,16 +601,94 @@ export function AdminPortalModal({
 
         {/* Body */}
         <div ref={scrollRef} className="overflow-y-auto px-6 py-6">
-          {!isUnlocked ? (
-            <div className="mx-auto max-w-sm py-6">
+          {!hasAccess ? (
+            <div className="mx-auto max-w-sm py-5">
               <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-xl bg-[#F1E8DA] text-[#9A6E1C]">
                 <Lock className="h-6 w-6" aria-hidden="true" />
               </div>
 
-              {statusLoading ? (
-                <p className="mt-5 text-center text-sm text-[#6B4E3D]">Checking portal status...</p>
+              <div className="mt-4 text-center">
+                <h3 className="font-display text-2xl font-bold">Owner Admin Sign In</h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-[#6B4E3D]">
+                  Sign in directly with your Firebase Google account (
+                  <span className="font-medium text-[#2C1A12]">{ADMIN_EMAIL}</span>). You stay
+                  logged in until you manually tap <span className="font-medium text-[#2C1A12]">Log Out</span>.
+                </p>
+              </div>
+
+              {/* Primary Direct Firebase Google Sign-In */}
+              <div className="mt-5 space-y-3">
+                <button
+                  type="button"
+                  disabled={fbBusy || !fbAuthReady}
+                  onClick={() => void handleGoogleSignIn()}
+                  className="flex min-h-[48px] w-full items-center justify-center gap-2.5 rounded-lg bg-[#2C1A12] px-5 py-2.5 text-sm font-semibold text-[#FAF6F0] transition-colors hover:bg-[#43291D] disabled:opacity-60"
+                >
+                  <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      fill="#EA4335"
+                      d="M12 10.2v3.9h5.4c-.2 1.3-1.5 3.9-5.4 3.9-3.3 0-5.9-2.7-5.9-6s2.7-6 5.9-6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.5 14.6 2.6 12 2.6 6.8 2.6 2.6 6.8 2.6 12s4.2 9.4 9.4 9.4c5.4 0 9-3.8 9-9.1 0-.6-.1-1.1-.2-1.6H12z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M3.7 7.6l3.2 2.3C7.8 7.5 9.7 6 12 6c1.9 0 3.1.8 3.8 1.5l2.6-2.5C16.7 3.5 14.6 2.6 12 2.6c-3.6 0-6.8 2.1-8.3 5z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M12 21.4c2.5 0 4.6-.8 6.2-2.2l-2.9-2.4c-.8.5-1.9.9-3.3.9-2.5 0-4.6-1.7-5.4-4l-3.2 2.5c1.5 3.1 4.7 5.2 8.6 5.2z"
+                    />
+                    <path
+                      fill="#4285F4"
+                      d="M21 12.3c0-.6-.1-1.1-.2-1.6H12v3.4h5.4c-.2 1.1-.9 2-1.9 2.7l2.9 2.4c1.7-1.6 2.6-3.9 2.6-6.9z"
+                    />
+                  </svg>
+                  <span>
+                    {!fbAuthReady
+                      ? 'Checking Google Session...'
+                      : fbBusy
+                        ? 'Signing in...'
+                        : fbUser && !isVerifiedAdminUser
+                          ? 'Switch Google Account'
+                          : 'Sign in with Google'}
+                  </span>
+                </button>
+
+                {fbUser && !isVerifiedAdminUser && (
+                  <p role="alert" className="rounded-lg bg-[#FDF0EE] px-3 py-2 text-xs font-medium text-[#8C2D23]">
+                    Signed in as {fbUser.email || 'another account'}, which is not authorized. Please
+                    switch to {ADMIN_EMAIL}.
+                  </p>
+                )}
+
+                {authError && !showPasswordFallback && (
+                  <p role="alert" className="rounded-lg bg-[#FDF0EE] px-3 py-2 text-xs font-medium text-[#8C2D23]">
+                    {authError}
+                  </p>
+                )}
+
+                <InstallAdminAppButton />
+              </div>
+
+              {/* Subtle Secondary Admin Password Option */}
+              <div className="mt-6 border-t border-[#E5D7C3] pt-4 text-center">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowPasswordFallback((prev) => !prev);
+                    setAuthError(null);
+                  }}
+                  className="text-xs font-medium text-[#6B4E3D] underline-offset-4 hover:text-[#2C1A12] hover:underline"
+                >
+                  {showPasswordFallback
+                    ? 'Hide password login'
+                    : 'Or sign in with admin password'}
+                </button>
+              </div>
+
+              {showPasswordFallback && (statusLoading ? (
+                <p className="mt-4 text-center text-sm text-[#6B4E3D]">Checking portal status...</p>
               ) : adminStatus?.configured === false ? (
-                <form onSubmit={handleFirstRunSetup} className="mt-5 space-y-4">
+                <form onSubmit={handleFirstRunSetup} className="mt-4 space-y-4">
                   <div className="text-center">
                     <h3 className="font-display text-2xl font-bold">Set Admin Password</h3>
                     <p className="mt-1.5 text-xs leading-relaxed text-[#6B4E3D]">
@@ -720,7 +815,7 @@ export function AdminPortalModal({
                     {verifying ? 'Verifying...' : 'Unlock Admin Panel'}
                   </button>
                 </form>
-              )}
+              ))}
             </div>
           ) : (
             <div className="space-y-6">

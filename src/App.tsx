@@ -29,8 +29,16 @@ import { ADMIN_EMAIL, type StoreProduct } from './types/product';
 
 function BakeryAppShell() {
   const { storeSettings } = useOrderCart();
-  const [adminOpen, setAdminOpen] = useState(false);
-  const [adminInitialTab, setAdminInitialTab] = useState<'products' | 'orders' | 'delivery' | 'sitePhotos'>('products');
+  const [adminOpen, setAdminOpen] = useState(() => {
+    if (typeof window === 'undefined') return false;
+    return new URLSearchParams(window.location.search).get('admin') === '1';
+  });
+  const [adminInitialTab, setAdminInitialTab] = useState<'products' | 'orders' | 'delivery' | 'sitePhotos'>(() => {
+    if (typeof window !== 'undefined' && new URLSearchParams(window.location.search).get('admin') === '1') {
+      return 'orders';
+    }
+    return 'products';
+  });
   const [products, setProducts] = useState<StoreProduct[]>([]);
   const [orders, setOrders] = useState<StoreOrder[]>([]);
   const [fbUser, setFbUser] = useState<User | null>(null);
