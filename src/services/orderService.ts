@@ -11,6 +11,7 @@ import {
   writeBatch,
 } from 'firebase/firestore';
 import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { triggerOrderBackgroundPush } from '../lib/adminNotifications';
 import {
   CartItem,
   DEFAULT_UNAVAILABLE_MESSAGE,
@@ -84,6 +85,12 @@ export async function placeCustomerOrder(input: {
 
   try {
     await batch.commit();
+    void triggerOrderBackgroundPush({
+      orderCode: code,
+      orderType: 'standard',
+      itemCount: totals.itemCount,
+      estimatedTotal: totals.estimatedTotal,
+    });
     return {
       orderId: id,
       orderCode: code,
@@ -234,6 +241,12 @@ export async function placeCustomCakeOrder(input: {
 
   try {
     await batch.commit();
+    void triggerOrderBackgroundPush({
+      orderCode: code,
+      orderType: 'custom_cake',
+      itemCount: 1,
+      estimatedTotal,
+    });
     return {
       orderId: id,
       orderCode: code,

@@ -4,6 +4,17 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import dotenv from 'dotenv';
 import express, { type Request, type Response } from 'express';
+import {
+  buildOrderPushPayload,
+  checkPushNotifyRateLimit,
+  getVapidKeys,
+  listRegisteredPushDevices,
+  removePushSubscription,
+  sendPushToAll,
+  upsertPushSubscription,
+  validatePushSubscriptionInput,
+  verifyFirebaseAdminBearer,
+} from './api/push/_lib/pushService.js';
 
 dotenv.config();
 
@@ -222,6 +233,111 @@ async function createServer() {
     const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7) : '';
     const token = cookieToken || bearerToken;
     res.json({ valid: Boolean(token && verifySessionToken(token)) });
+  });
+
+  // ---- Background Web Push endpoints (delivers straight to phone notification panel) ----
+  const isAdminAuthorizedForPush = async (req: Request): Promise<boolean> => {
+    const cookies = parseCookies(req.headers.cookie);
+    const cookieToken = cookies[ADMIN_COOKIE_NAME] || '';
+    if (cookieToken && verifySessionToken(cookieToken)) return true;
+    return verifyFirebaseAdminBearer(req);
+  };
+
+  app.use('/api/push', (_req: Request, res: Response, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
+
+  app.get('/api/push/public-key', (_req: Request, res: Response) => {
+    const keys = getVapidKeys();
+    res.json({ publicKey: keys.publicKey, source: keys.source });
+  });
+
+  app.get('/api/push/devices', async (req: Request, res: Response) => {
+    if (!(await isAdminAuthorizedForPush(req))) {
+      res.status(401).json({ error: 'Admin sign-in required.' });
+      return;
+    }
+    const devices = listRegisteredPushDevices();
+    res.json({ devices, count: devices.length });
+  });
+
+  app.post('/api/push/subscribe', async (req: Request, res: Response) => {
+    if (!isTrustedSameOrigin(req)) {
+      res.status(403).json({ error: 'Untrusted request origin.' });
+      return;
+    }
+    if (!(await isAdminAuthorizedForPush(req))) {
+      res.status(401).json({ error: 'Admin sign-in required.' });
+      return;
+    }
+    const subscription = validatePushSubscriptionInput(req.body?.subscription);
+    if (!subscription) {
+      res.status(400).json({ error: 'Invalid push subscription.' });
+      return;
+    }
+    const result = upsertPushSubscription(subscription, req.body?.deviceLabel);
+    res.json({ ok: true, ...result });
+  });
+
+  app.post('/api/push/unsubscribe', async (req: Request, res: Response) => {
+    if (!isTrustedSameOrigin(req)) {
+      res.status(403).json({ error: 'Untrusted request origin.' });
+      return;
+    }
+    if (!(await isAdminAuthorizedForPush(req))) {
+      res.status(401).json({ error: 'Admin sign-in required.' });
+      return;
+    }
+    const target =
+      typeof req.body?.endpoint === 'string'
+        ? req.body.endpoint
+        : typeof req.body?.id === 'string'
+          ? req.body.id
+          : '';
+    if (!target) {
+      res.status(400).json({ error: 'Missing subscription identifier.' });
+      return;
+    }
+    const result = removePushSubscription(target);
+    res.json({ ok: true, ...result });
+  });
+
+  app.post('/api/push/test', async (req: Request, res: Response) => {
+    if (!isTrustedSameOrigin(req)) {
+      res.status(403).json({ error: 'Untrusted request origin.' });
+      return;
+    }
+    if (!(await isAdminAuthorizedForPush(req))) {
+      res.status(401).json({ error: 'Admin sign-in required.' });
+      return;
+    }
+    const result = await sendPushToAll({
+      title: 'JDB Admin Background Push Ready!',
+      body: 'New bakery orders will appear right here in your phone notification panel even when the app is closed.',
+      tag: 'jdb-admin-test',
+      url: '/?admin=1',
+    });
+    res.json({ ok: true, ...result });
+  });
+
+  app.post('/api/push/notify-order', async (req: Request, res: Response) => {
+    if (!isTrustedSameOrigin(req)) {
+      res.status(403).json({ error: 'Untrusted request origin.' });
+      return;
+    }
+    const ip = req.ip || 'unknown';
+    if (!checkPushNotifyRateLimit(ip)) {
+      res.status(429).json({ error: 'Too many notification requests.' });
+      return;
+    }
+    const payload = buildOrderPushPayload(req.body);
+    if (!payload) {
+      res.status(400).json({ error: 'Invalid order alert payload.' });
+      return;
+    }
+    const result = await sendPushToAll(payload);
+    res.json({ ok: true, sent: result.sent, total: result.total });
   });
 
   if (!IS_PROD) {

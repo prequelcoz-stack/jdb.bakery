@@ -1,7 +1,8 @@
-// Synthesized warm double-bell chime via Web Audio API (no external MP3 files required)
+// High-visibility synthesized order alert bell via Web Audio API (no external MP3 files required)
 let sharedAudioCtx: AudioContext | null = null;
+let sharedCompressor: DynamicsCompressorNode | null = null;
 let alertLoopTimer: number | null = null;
-let activeOscillators: Set<OscillatorNode> = new Set();
+const activeOscillators: Set<OscillatorNode> = new Set();
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -13,6 +14,20 @@ function getAudioContext(): AudioContext | null {
     sharedAudioCtx = new AudioCtx();
   }
   return sharedAudioCtx;
+}
+
+function getOutputNode(ctx: AudioContext): AudioNode {
+  if (!sharedCompressor || sharedCompressor.context !== ctx) {
+    const comp = ctx.createDynamicsCompressor();
+    comp.threshold.setValueAtTime(-10, ctx.currentTime);
+    comp.knee.setValueAtTime(12, ctx.currentTime);
+    comp.ratio.setValueAtTime(6, ctx.currentTime);
+    comp.attack.setValueAtTime(0.003, ctx.currentTime);
+    comp.release.setValueAtTime(0.12, ctx.currentTime);
+    comp.connect(ctx.destination);
+    sharedCompressor = comp;
+  }
+  return sharedCompressor;
 }
 
 export async function unlockAlertAudio(): Promise<boolean> {
@@ -54,25 +69,38 @@ export async function playOrderAlertChime(): Promise<boolean> {
   }
   if (ctx.state !== 'running') return false;
 
+  const out = getOutputNode(ctx);
   const now = ctx.currentTime;
-  const notes = [
-    { freq: 659.25, start: 0, dur: 0.24, gain: 0.22 },    // E5
-    { freq: 880.0, start: 0.16, dur: 0.34, gain: 0.24 },  // A5
-    { freq: 1046.5, start: 0.34, dur: 0.45, gain: 0.18 }, // C6
+
+  // Bright high-frequency double-ping kitchen/counter bell so orders cut clearly through shop noise
+  const notes: Array<{
+    freq: number;
+    start: number;
+    dur: number;
+    gain: number;
+    type: OscillatorType;
+    overtoneFreq?: number;
+    overtoneGain?: number;
+  }> = [
+    { freq: 1318.5, start: 0.0, dur: 0.16, gain: 0.58, type: 'triangle', overtoneFreq: 2637.0, overtoneGain: 0.22 },  // E6 + E7
+    { freq: 1760.0, start: 0.12, dur: 0.2, gain: 0.62, type: 'triangle', overtoneFreq: 3520.0, overtoneGain: 0.2 },   // A6 + A7
+    { freq: 2093.0, start: 0.25, dur: 0.28, gain: 0.65, type: 'triangle', overtoneFreq: 4186.0, overtoneGain: 0.18 }, // C7 + C8
+    { freq: 1760.0, start: 0.58, dur: 0.16, gain: 0.56, type: 'triangle', overtoneFreq: 3520.0, overtoneGain: 0.18 }, // A6 second ping
+    { freq: 2637.0, start: 0.72, dur: 0.36, gain: 0.64, type: 'triangle', overtoneFreq: 5274.0, overtoneGain: 0.15 }, // E7 bright finish
   ];
 
-  notes.forEach(({ freq, start, dur, gain }) => {
+  notes.forEach(({ freq, start, dur, gain, type, overtoneFreq, overtoneGain }) => {
     const osc = ctx.createOscillator();
     const env = ctx.createGain();
-    osc.type = 'sine';
+    osc.type = type;
     osc.frequency.setValueAtTime(freq, now + start);
 
     env.gain.setValueAtTime(0.0001, now + start);
-    env.gain.exponentialRampToValueAtTime(gain, now + start + 0.02);
+    env.gain.exponentialRampToValueAtTime(gain, now + start + 0.012);
     env.gain.exponentialRampToValueAtTime(0.0001, now + start + dur);
 
     osc.connect(env);
-    env.connect(ctx.destination);
+    env.connect(out);
 
     activeOscillators.add(osc);
     osc.onended = () => {
@@ -81,7 +109,37 @@ export async function playOrderAlertChime(): Promise<boolean> {
 
     osc.start(now + start);
     osc.stop(now + start + dur + 0.02);
+
+    if (overtoneFreq && overtoneGain) {
+      const overtone = ctx.createOscillator();
+      const overEnv = ctx.createGain();
+      overtone.type = 'sine';
+      overtone.frequency.setValueAtTime(overtoneFreq, now + start);
+
+      overEnv.gain.setValueAtTime(0.0001, now + start);
+      overEnv.gain.exponentialRampToValueAtTime(overtoneGain, now + start + 0.008);
+      overEnv.gain.exponentialRampToValueAtTime(0.0001, now + start + dur * 0.72);
+
+      overtone.connect(overEnv);
+      overEnv.connect(out);
+
+      activeOscillators.add(overtone);
+      overtone.onended = () => {
+        activeOscillators.delete(overtone);
+      };
+
+      overtone.start(now + start);
+      overtone.stop(now + start + dur + 0.02);
+    }
   });
+
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    try {
+      navigator.vibrate([220, 90, 220]);
+    } catch {
+      // Ignore vibration blocks
+    }
+  }
 
   return true;
 }
@@ -90,7 +148,7 @@ export async function playOrderAlertChime(): Promise<boolean> {
  * Repeatedly plays the order alert chime until stopOrderAlertLoop() is called.
  * Safe to invoke multiple times without stacking duplicate intervals.
  */
-export function startOrderAlertLoop(intervalMs = 1800): void {
+export function startOrderAlertLoop(intervalMs = 1500): void {
   if (typeof window === 'undefined') return;
   if (alertLoopTimer !== null) return;
 
@@ -101,7 +159,7 @@ export function startOrderAlertLoop(intervalMs = 1800): void {
 }
 
 /**
- * Immediately stops the repeating chime and cuts off any currently sounding tone.
+ * Immediately stops the repeating chime, clears vibration, and cuts off any currently sounding tone.
  */
 export function stopOrderAlertLoop(): void {
   if (alertLoopTimer !== null) {
@@ -116,4 +174,11 @@ export function stopOrderAlertLoop(): void {
     }
   });
   activeOscillators.clear();
+  if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+    try {
+      navigator.vibrate(0);
+    } catch {
+      // Ignore
+    }
+  }
 }

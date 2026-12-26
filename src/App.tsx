@@ -22,6 +22,12 @@ import {
   startOrderAlertLoop,
   stopOrderAlertLoop,
 } from './lib/alertSound';
+import {
+  getNotificationPermission,
+  showNewOrderNotification,
+  syncExistingPushSubscription,
+  type AdminNotificationPermission,
+} from './lib/adminNotifications';
 import { subscribeAdminOrders } from './services/orderService';
 import { subscribePublicProducts } from './services/productService';
 import { type StoreOrder } from './types/order';
@@ -44,9 +50,54 @@ function BakeryAppShell() {
   const [fbUser, setFbUser] = useState<User | null>(null);
   const [fbAuthReady, setFbAuthReady] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState(true);
+  const [notificationPermission, setNotificationPermission] = useState<AdminNotificationPermission>(() =>
+    getNotificationPermission(),
+  );
+  const [notificationsEnabled, setNotificationsEnabled] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return true;
+    return window.localStorage.getItem('jdb_admin_notifications_enabled') !== 'false';
+  });
   const [incomingAlertOrder, setIncomingAlertOrder] = useState<StoreOrder | null>(null);
 
   const knownOrderIdsRef = useRef<Set<string> | null>(null);
+  const notificationsEnabledRef = useRef(notificationsEnabled);
+  notificationsEnabledRef.current = notificationsEnabled;
+
+  useEffect(() => {
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(
+        'jdb_admin_notifications_enabled',
+        notificationsEnabled ? 'true' : 'false',
+      );
+    }
+  }, [notificationsEnabled]);
+
+  useEffect(() => {
+    const syncPermission = () => {
+      setNotificationPermission(getNotificationPermission());
+    };
+    window.addEventListener('focus', syncPermission);
+    document.addEventListener('visibilitychange', syncPermission);
+    return () => {
+      window.removeEventListener('focus', syncPermission);
+      document.removeEventListener('visibilitychange', syncPermission);
+    };
+  }, []);
+
+  // Open straight to the Orders tab when the owner taps a background notification
+  useEffect(() => {
+    if (typeof navigator === 'undefined' || !('serviceWorker' in navigator)) return;
+    const handleSwMessage = (event: MessageEvent) => {
+      if ((event.data as { type?: string } | null)?.type === 'JDB_OPEN_ADMIN_ORDERS') {
+        setAdminInitialTab('orders');
+        setAdminOpen(true);
+      }
+    };
+    navigator.serviceWorker.addEventListener('message', handleSwMessage);
+    return () => {
+      navigator.serviceWorker.removeEventListener('message', handleSwMessage);
+    };
+  }, []);
 
   useEffect(() => {
     const unsub = onAuthStateChanged(auth, (user) => {
@@ -60,6 +111,12 @@ function BakeryAppShell() {
     Boolean(fbUser) &&
     fbUser?.emailVerified === true &&
     fbUser?.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase();
+
+  // Keep this phone's background push subscription synced with the server on admin session load
+  useEffect(() => {
+    if (!fbAuthReady || !isVerifiedAdminUser) return;
+    void syncExistingPushSubscription();
+  }, [fbAuthReady, isVerifiedAdminUser]);
 
   useEffect(() => {
     const unsubscribe = subscribePublicProducts(
@@ -101,6 +158,12 @@ function BakeryAppShell() {
 
         if (brandNewPending) {
           setIncomingAlertOrder(brandNewPending);
+          if (notificationsEnabledRef.current && getNotificationPermission() === 'granted') {
+            void showNewOrderNotification(brandNewPending, () => {
+              setAdminInitialTab('orders');
+              setAdminOpen(true);
+            });
+          }
         } else {
           setIncomingAlertOrder((curr) => {
             if (!curr) return null;
@@ -127,7 +190,7 @@ function BakeryAppShell() {
       return;
     }
 
-    startOrderAlertLoop(1800);
+    startOrderAlertLoop(1500);
 
     // If the browser blocked autoplay before any tap/click, unlock and ring on the next gesture
     const handleGestureUnlock = () => {
@@ -231,6 +294,10 @@ function BakeryAppShell() {
         isVerifiedAdminUser={isVerifiedAdminUser}
         soundEnabled={soundEnabled}
         setSoundEnabled={setSoundEnabled}
+        notificationsEnabled={notificationsEnabled}
+        setNotificationsEnabled={setNotificationsEnabled}
+        notificationPermission={notificationPermission}
+        setNotificationPermission={setNotificationPermission}
         initialTab={adminInitialTab}
       />
     </div>

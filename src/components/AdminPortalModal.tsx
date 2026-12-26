@@ -9,6 +9,7 @@ import {
 import {
   Bell,
   BellOff,
+  BellRing,
   Check,
   CheckCircle2,
   Eye,
@@ -29,6 +30,16 @@ import {
 } from 'lucide-react';
 import { auth, googleProvider } from '../lib/firebase';
 import { playOrderAlertChime, unlockAlertAudio } from '../lib/alertSound';
+import {
+  disableBackgroundPushNotifications,
+  enableBackgroundPushNotifications,
+  getBackgroundPushStatus,
+  isBackgroundPushSupported,
+  isIOSNonStandalone,
+  sendServerTestPush,
+  showTestAdminNotification,
+  type AdminNotificationPermission,
+} from '../lib/adminNotifications';
 import {
   deleteOrderRecord,
   saveStoreSettings,
@@ -71,6 +82,10 @@ interface AdminPortalModalProps {
   isVerifiedAdminUser: boolean;
   soundEnabled: boolean;
   setSoundEnabled: (enabled: boolean) => void;
+  notificationsEnabled: boolean;
+  setNotificationsEnabled: (enabled: boolean) => void;
+  notificationPermission: AdminNotificationPermission;
+  setNotificationPermission: (permission: AdminNotificationPermission) => void;
   initialTab?: 'products' | 'orders' | 'delivery' | 'sitePhotos';
 }
 
@@ -107,6 +122,10 @@ export function AdminPortalModal({
   isVerifiedAdminUser,
   soundEnabled,
   setSoundEnabled,
+  notificationsEnabled,
+  setNotificationsEnabled,
+  notificationPermission,
+  setNotificationPermission,
   initialTab = 'products',
 }: AdminPortalModalProps) {
   const [activeTab, setActiveTab] = useState<AdminTab>(initialTab);
@@ -141,6 +160,15 @@ export function AdminPortalModal({
   const [orderFeedback, setOrderFeedback] = useState<string | null>(null);
   const [previewRefImage, setPreviewRefImage] = useState<{ url: string; code: string } | null>(null);
 
+  // Background Web Push state
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [pushDeviceCount, setPushDeviceCount] = useState(0);
+  const [pushBusy, setPushBusy] = useState(false);
+  const [pushNotice, setPushNotice] = useState<string | null>(null);
+  const [pushError, setPushError] = useState<string | null>(null);
+  const pushSupported = isBackgroundPushSupported();
+  const iosNeedsInstall = isIOSNonStandalone();
+
   // Delivery settings state
   const [draftDelivering, setDraftDelivering] = useState(storeSettings.isDelivering);
   const [draftUnavailableMsg, setDraftUnavailableMsg] = useState(storeSettings.unavailableMessage);
@@ -157,6 +185,21 @@ export function AdminPortalModal({
       setDraftUnavailableMsg(storeSettings.unavailableMessage || DEFAULT_UNAVAILABLE_MESSAGE);
     }
   }, [isOpen, initialTab, storeSettings.isDelivering, storeSettings.unavailableMessage]);
+
+  // Check whether this phone is already subscribed for background push notifications
+  useEffect(() => {
+    if (!isOpen || activeTab !== 'orders' || !(isUnlocked || isVerifiedAdminUser)) return;
+    let active = true;
+    void getBackgroundPushStatus().then((status) => {
+      if (!active) return;
+      setNotificationPermission(status.permission);
+      setPushSubscribed(status.subscribed);
+      setPushDeviceCount(status.deviceCount);
+    });
+    return () => {
+      active = false;
+    };
+  }, [isOpen, activeTab, isUnlocked, isVerifiedAdminUser, setNotificationPermission]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -946,53 +989,194 @@ export function AdminPortalModal({
               {/* TAB 1: LIVE ORDERS */}
               {activeTab === 'orders' && (
                 <div className="space-y-5">
-                  {/* Alert sound controls */}
-                  <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E2D3BC] bg-[#FFFFFF] px-4 py-3">
-                    <div className="flex items-center gap-2.5 text-sm">
-                      {soundEnabled ? (
-                        <Bell
-                          className={`h-4 w-4 ${
-                            pendingOrderCount > 0
-                              ? 'animate-bounce text-[#B45309]'
-                              : 'text-[#1D6B3B]'
-                          }`}
-                          aria-hidden="true"
-                        />
-                      ) : (
-                        <BellOff className="h-4 w-4 text-[#866957]" aria-hidden="true" />
-                      )}
-                      <div>
-                        <span className="font-medium text-[#2C1A12]">
-                          Incoming Order Alert Sound: {soundEnabled ? 'On' : 'Muted'}
-                        </span>
-                        {soundEnabled && pendingOrderCount > 0 && (
-                          <p className="text-xs font-medium text-[#B45309]">
-                            Ringing continuously for {pendingOrderCount} pending{' '}
-                            {pendingOrderCount === 1 ? 'order' : 'orders'} until accepted or declined
-                          </p>
+                  {/* Alert sound & device notification controls */}
+                  <div className="space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[#E2D3BC] bg-[#FFFFFF] px-4 py-3">
+                      <div className="flex items-center gap-2.5 text-sm">
+                        {soundEnabled ? (
+                          <Bell
+                            className={`h-4 w-4 ${
+                              pendingOrderCount > 0
+                                ? 'animate-bounce text-[#B45309]'
+                                : 'text-[#1D6B3B]'
+                            }`}
+                            aria-hidden="true"
+                          />
+                        ) : (
+                          <BellOff className="h-4 w-4 text-[#866957]" aria-hidden="true" />
                         )}
+                        <div>
+                          <span className="font-medium text-[#2C1A12]">
+                            Order Alert Sound (Loud High-Tone): {soundEnabled ? 'On' : 'Muted'}
+                          </span>
+                          {soundEnabled && pendingOrderCount > 0 && (
+                            <p className="text-xs font-medium text-[#B45309]">
+                              Ringing continuously for {pendingOrderCount} pending{' '}
+                              {pendingOrderCount === 1 ? 'order' : 'orders'} until accepted or declined
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => void playOrderAlertChime()}
+                          className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#E2D3BC] bg-[#FAF6F0] px-3 py-1.5 text-xs font-medium text-[#2C1A12] hover:border-[#C89020]"
+                        >
+                          <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          <span>Test Sound</span>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!soundEnabled) void unlockAlertAudio();
+                            setSoundEnabled(!soundEnabled);
+                          }}
+                          className="inline-flex min-h-[34px] items-center rounded-lg bg-[#2C1A12] px-3 py-1.5 text-xs font-semibold text-[#FAF6F0] hover:bg-[#43291D]"
+                        >
+                          {soundEnabled ? 'Mute' : 'Enable'}
+                        </button>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() => void playOrderAlertChime()}
-                        className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#E2D3BC] bg-[#FAF6F0] px-3 py-1.5 text-xs font-medium text-[#2C1A12] hover:border-[#C89020]"
-                      >
-                        <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
-                        <span>Test Sound</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (!soundEnabled) void unlockAlertAudio();
-                          setSoundEnabled(!soundEnabled);
-                        }}
-                        className="inline-flex min-h-[34px] items-center rounded-lg bg-[#2C1A12] px-3 py-1.5 text-xs font-semibold text-[#FAF6F0] hover:bg-[#43291D]"
-                      >
-                        {soundEnabled ? 'Mute' : 'Enable'}
-                      </button>
+                    <div className="flex flex-wrap items-start justify-between gap-3 rounded-xl border border-[#E2D3BC] bg-[#FFFFFF] px-4 py-3">
+                      <div className="flex min-w-0 flex-1 items-start gap-2.5 text-sm">
+                        <BellRing
+                          className={`mt-0.5 h-4 w-4 shrink-0 ${
+                            notificationPermission === 'granted' && pushSubscribed && notificationsEnabled
+                              ? 'text-[#1D6B3B]'
+                              : notificationPermission === 'denied'
+                                ? 'text-[#8C2D23]'
+                                : 'text-[#9A6E1C]'
+                          }`}
+                          aria-hidden="true"
+                        />
+                        <div className="min-w-0">
+                          <span className="font-medium text-[#2C1A12]">
+                            Background Phone Notifications:{' '}
+                            {notificationPermission === 'unsupported'
+                              ? 'Not supported in this browser'
+                              : notificationPermission === 'denied'
+                                ? 'Blocked in phone/browser settings'
+                                : pushSubscribed && notificationPermission === 'granted' && notificationsEnabled
+                                  ? 'Active (works when closed)'
+                                  : notificationPermission === 'granted' && !notificationsEnabled
+                                    ? 'Paused'
+                                    : 'Off'}
+                          </span>
+                          <p className="mt-0.5 text-xs text-[#6B4E3D]">
+                            {notificationPermission === 'denied'
+                              ? 'Open your phone or browser site settings, set Notifications to Allow, then return here.'
+                              : iosNeedsInstall
+                                ? 'On iPhone, install JDB Admin to your Home Screen first (Share → Add to Home Screen), then open it to enable background phone alerts.'
+                                : pushSubscribed && notificationPermission === 'granted'
+                                  ? `Sends order alerts straight to your phone notification panel even when the app is minimized or closed${
+                                      pushDeviceCount > 0
+                                        ? ` · ${pushDeviceCount} ${pushDeviceCount === 1 ? 'device' : 'devices'} connected`
+                                        : ''
+                                    }.`
+                                  : 'Delivers incoming orders directly to your phone notification panel even when the app runs in the background or is closed.'}
+                          </p>
+                          {pushNotice && (
+                            <p role="status" className="mt-1.5 text-xs font-medium text-[#1D6B3B]">
+                              {pushNotice}
+                            </p>
+                          )}
+                          {pushError && (
+                            <p role="alert" className="mt-1.5 text-xs font-medium text-[#8C2D23]">
+                              {pushError}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+
+                      {notificationPermission !== 'unsupported' && notificationPermission !== 'denied' && (
+                        <div className="flex flex-wrap items-center gap-2">
+                          {pushSubscribed && notificationPermission === 'granted' && notificationsEnabled ? (
+                            <>
+                              <button
+                                type="button"
+                                disabled={pushBusy}
+                                onClick={async () => {
+                                  setPushBusy(true);
+                                  setPushNotice(null);
+                                  setPushError(null);
+                                  const res = await sendServerTestPush();
+                                  setPushBusy(false);
+                                  if (res.ok && res.sent > 0) {
+                                    setPushNotice(
+                                      `Test notification sent to ${res.sent} ${res.sent === 1 ? 'device' : 'devices'}. Check your notification panel.`,
+                                    );
+                                  } else if (res.ok && res.sent === 0) {
+                                    // Fall back to local notification if server just restarted
+                                    void showTestAdminNotification();
+                                    setPushNotice('Test alert sent locally. Tap Turn Off and re-enable to refresh phone sync.');
+                                  } else {
+                                    setPushError(res.error || 'Could not send test push.');
+                                  }
+                                }}
+                                className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg border border-[#E2D3BC] bg-[#FAF6F0] px-3 py-1.5 text-xs font-medium text-[#2C1A12] hover:border-[#C89020] disabled:opacity-60"
+                              >
+                                <BellRing className="h-3.5 w-3.5" aria-hidden="true" />
+                                <span>{pushBusy ? 'Sending...' : 'Test Phone Push'}</span>
+                              </button>
+                              <button
+                                type="button"
+                                disabled={pushBusy}
+                                onClick={async () => {
+                                  setPushBusy(true);
+                                  setPushNotice(null);
+                                  setPushError(null);
+                                  const next = await disableBackgroundPushNotifications();
+                                  setPushSubscribed(next.subscribed);
+                                  setPushDeviceCount(next.deviceCount);
+                                  setNotificationsEnabled(false);
+                                  setPushBusy(false);
+                                }}
+                                className="inline-flex min-h-[34px] items-center rounded-lg bg-[#2C1A12] px-3 py-1.5 text-xs font-semibold text-[#FAF6F0] hover:bg-[#43291D] disabled:opacity-60"
+                              >
+                                Turn Off
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              type="button"
+                              disabled={pushBusy || (!pushSupported && iosNeedsInstall)}
+                              onClick={async () => {
+                                setPushBusy(true);
+                                setPushNotice(null);
+                                setPushError(null);
+                                void unlockAlertAudio();
+                                const next = await enableBackgroundPushNotifications();
+                                setNotificationPermission(next.permission);
+                                setPushSubscribed(next.subscribed);
+                                setPushDeviceCount(next.deviceCount);
+                                if (next.subscribed) {
+                                  setNotificationsEnabled(true);
+                                  const testRes = await sendServerTestPush();
+                                  if (testRes.ok && testRes.sent > 0) {
+                                    setPushNotice(
+                                      'Enabled! A test alert was sent straight to your notification panel.',
+                                    );
+                                  } else {
+                                    setPushNotice(
+                                      'Background phone notifications are enabled on this device.',
+                                    );
+                                  }
+                                } else if (next.error) {
+                                  setPushError(next.error);
+                                }
+                                setPushBusy(false);
+                              }}
+                              className="inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[#2C1A12] px-3.5 py-1.5 text-xs font-semibold text-[#FAF6F0] hover:bg-[#43291D] disabled:opacity-60"
+                            >
+                              <BellRing className="h-3.5 w-3.5 text-[#E2AD3B]" aria-hidden="true" />
+                              <span>{pushBusy ? 'Enabling...' : 'Enable Background Push'}</span>
+                            </button>
+                          )}
+                        </div>
+                      )}
                     </div>
                   </div>
 
